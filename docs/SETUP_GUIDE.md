@@ -37,7 +37,7 @@
 핵심 원칙:
 - **코드의 기준은 GitHub 하나다.** Colab과 내 PC에 있는 것은 복사본이고, 고친 내용은 GitHub에 올려야 다른 사람에게 보인다.
 - **Drive의 `code/`는 보기용이다.** Colab 노트북 첫 셀을 실행할 때마다 GitHub `main`과 같아지므로 Drive에서도 최신 코드를 볼 수 있다. 하지만 여기서 고친 내용은 다음 갱신 때 덮이고 GitHub에도 올라가지 않는다. Drive 안에 Git 저장소를 따로 복사해 두지 않는다 (동기화 충돌·`desktop.ini` 문제).
-- **`main`에는 직접 올리지 않는다.** 작업은 정해진 브랜치(`common`, `preprocess`, `model/<모델명>`)에서 하고 PR로 합친다.
+- **`main`에는 직접 올리지 않는다.** 작업은 정해진 브랜치(`common`, `preprocess`, `model/<모델명>`)에서 하고 push로 공유한다. `main`에는 그 브랜치 작업이 끝났을 때 PR로 합친다.
 
 ## 1. 준비물 (한 번)
 
@@ -112,15 +112,18 @@ Resource owner에 `2026-2nd`가 안 보이거나 토큰이 '승인 대기(pendin
 
 ### 5-1. 새 모델 시작하기 (예: KNN)
 
-1. [연결 확인 노트북](../notebooks/0_setup/check_connection.ipynb) 3번 셀(또는 GitHub의 **Branches** 페이지)에서 `model/knn`이 이미 있는지 본다. **있으면 새로 만들지 말고 5-2로.**
-2. [`notebooks/2_models/_template_model.ipynb`](../notebooks/2_models/_template_model.ipynb)를 Colab에서 연다.
+모델 노트북은 모델마다 따로 만들지 않고 **통합 노트북 `notebooks/2_models/main.ipynb` 하나**에 모델 섹션을 더한다 ([협업 규칙 2-2](COLLABORATION.md#2-2-모델-브랜치가-다룰-수-있는-파일과-통합-노트북)).
+
+1. [연결 확인 노트북](../notebooks/0_setup/check_connection.ipynb) 3번 셀(또는 GitHub의 **Branches** 페이지)에서 `model/knn`이 이미 있는지 본다. **있으면 새로 만들지 말고 5-3으로.**
+2. Colab → **파일 → 노트북 열기 → GitHub** 탭 → `2026-2nd/26-2-1` → 브랜치 **`main`** → `notebooks/2_models/main.ipynb`를 연다. (아직 `main`에 없으면 첫 버전이 있는 `model/resnet18` 브랜치의 것을 연다.)
 3. 첫 셀을 고치고 실행한다.
    ```python
    BRANCH = "model/knn"
    NEW_BRANCH = True
+   NOTEBOOK = "notebooks/2_models/main.ipynb"
    ```
-4. 작업한다. 여러 번 쓸 코드는 Colab 왼쪽 📁 파일 창에서 `/content/26-2-1/src/models/knn.py`를 만들어 옮긴다.
-5. 마지막 셀에 `MESSAGE = "knn: 첫 버전"`을 적고 실행한다. 이 노트북이 `notebooks/2_models/knn.ipynb`로, 코드와 함께 `model/knn` 브랜치에 올라간다.
+4. 모델 코드는 Colab 왼쪽 📁 파일 창에서 `/content/26-2-1/src/models/knn.py`로 만들고, 노트북에는 노트북 안 **"모델 추가 방법"**대로 KNN 섹션 하나만 더한다. 다른 모델 섹션과 공통 셀은 고치지 않는다.
+5. 마지막 셀에 `MESSAGE = "knn: 첫 버전"`을 적고 실행한다. 통합 노트북과 `src/models/knn.py`가 `model/knn` 브랜치에 올라간다.
 
 ### 5-2. 전처리 (모두 `preprocess` 브랜치 하나에서)
 
@@ -135,13 +138,16 @@ Resource owner에 `2026-2nd`가 안 보이거나 토큰이 '승인 대기(pendin
 
 ### 5-3. 이어서 작업하기 (기존 모델 수정)
 
-1. Colab → **파일 → 노트북 열기 → GitHub** 탭 → `2026-2nd/26-2-1` → 브랜치 **`model/knn`** → `notebooks/2_models/knn.ipynb`.
-2. 첫 셀이 `BRANCH = "model/knn"`, `NEW_BRANCH = False`인지 확인하고 실행한다. 같은 브랜치에 팀원이 올린 최신 내용을 받아 온다.
-3. 작업 → 마지막 셀로 올린다. 같은 브랜치에 다른 사람이 먼저 올린 커밋이 있으면 자동으로 합친 뒤 올린다.
+1. Colab → **파일 → 노트북 열기 → GitHub** 탭 → `2026-2nd/26-2-1` → 브랜치 **`model/knn`** → `notebooks/2_models/main.ipynb`.
+2. 첫 셀이 `BRANCH = "model/knn"`, `NEW_BRANCH = False`, `NOTEBOOK = "notebooks/2_models/main.ipynb"`인지 확인하고 실행한다. 같은 브랜치에 팀원이 올린 최신 내용을 받아 온다.
+3. 내 모델 섹션만 고친 뒤 마지막 셀로 올린다. 같은 브랜치에 다른 사람이 먼저 올린 커밋이 있으면 자동으로 합친 뒤 올린다.
 
-### 5-4. main에 합치기 (PR)
+다른 모델이 `main`에 병합돼 통합 노트북이 바뀌었으면, 고치기 전에 내 PC에서 `git merge origin/main`으로 받아 둔다 ([협업 규칙 2-4](COLLABORATION.md#2-4-흐름)).
 
-`colab.push()`가 끝나면 PR 링크를 출력한다. 같은 브랜치에 열린 PR이 없을 때만 링크를 열어 내용을 적고 **Create pull request**. 열린 PR이 있으면 올린 커밋이 그 PR에 자동으로 추가된다. 자세한 절차는 [협업 규칙 4절](COLLABORATION.md#4-pr로-main에-합치기).
+### 5-4. 공유와 main 병합 (PR은 끝날 때만)
+
+- **공유·중간 저장은 마지막 셀(`colab.push()`)로 push하는 것으로 끝이다.** 팀원은 같은 브랜치를 열어 최신 내용을 본다.
+- `colab.push()`는 매번 PR 링크를 출력하지만, **그 브랜치에서 더 이상 고칠 게 없을 것 같을 때만** 링크를 열어 병합용 PR을 만든다. 같은 브랜치에 이미 열린 PR이 있으면 올린 커밋이 그 PR에 자동으로 추가된다. 자세한 절차는 [협업 규칙 4절](COLLABORATION.md#4-pr로-main에-합치기).
 
 ### 5-5. Colab에서 꼭 알아 둘 것
 
