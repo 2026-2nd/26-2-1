@@ -70,11 +70,11 @@
 ├── notebooks/
 │   ├── 0_setup/check_connection.ipynb            # 처음 한 번: 연결 확인
 │   ├── 1_preprocess/_template_preprocess.ipynb   # 전처리 템플릿 → preprocess 브랜치
-│   └── 2_models/_template_model.ipynb            # 모델 템플릿 → model/<모델명>
+│   └── 2_models/main.ipynb                       # 모델 통합 노트북: 모든 모델을 같은 분할·지표로 차례로 실행·비교
 ├── src/
 │   ├── common/      # paths.py(위치), colab.py(Drive 연결·브랜치·GitHub 올리기), drive_sync.py(Drive code/ 사본)
 │   ├── preprocess/  # 전처리 코드 (현재: AI Hub 다운로드 도구)
-│   └── models/      # 모델 코드: 모델 하나 = 파일 하나 = 브랜치 하나
+│   └── models/      # 모델 코드: 모델 하나 = 파일 하나(<모델명>.py) = 브랜치 하나
 ├── configs/aihub_71385.json   # AI Hub에서 받을 파일 목록
 ├── tests/                     # python -m unittest discover -s tests
 ├── .github/pull_request_template.md
@@ -100,7 +100,7 @@
 
 1. [연결 튜토리얼](docs/SETUP_GUIDE.md) 1~4절: GitHub 초대 수락 → Drive 바로가기 → GitHub 토큰을 Colab Secrets에 등록 → [연결 확인 노트북](notebooks/0_setup/check_connection.ipynb) 실행
 2. 데이터: AI Hub는 해외 IP(Colab)의 다운로드를 막으므로 국내 PC에서 받아 Drive에 저장합니다 ([데이터 출처](docs/DATA_SOURCES.md), 튜토리얼 6-4절).
-3. 작업: 템플릿 노트북을 Colab에서 열고 첫 셀에 브랜치(`preprocess`, `model/knn` 등)를 적어 실행 → 작업 → 마지막 셀로 GitHub에 올림 → PR ([협업 규칙](docs/COLLABORATION.md)).
+3. 작업: 노트북을 Colab에서 열고 첫 셀에 브랜치(`preprocess`, `model/knn` 등)를 적어 실행 → 작업 → 마지막 셀로 GitHub에 올림(push로 공유). 모델은 통합 노트북 `notebooks/2_models/main.ipynb`에 모델 섹션을 더합니다. PR은 그 브랜치 작업이 끝났을 때 병합용으로만 엽니다 ([협업 규칙](docs/COLLABORATION.md)).
 
 로컬에서 테스트:
 
