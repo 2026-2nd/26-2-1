@@ -6,6 +6,8 @@ Git으로 팀 프로젝트를 처음 하는 팀원을 위한 규칙이다. Colab
 
 ## 1. 한눈에 보는 규칙 (2026-11-25 확정)
 
+(5·6번 PR·모델 노트북 규칙은 2026-11-30에 추가)
+
 1. **`main`은 모두가 쓰는 완성본이다. 직접 고치지 않고 PR로만 합친다.**
 2. **브랜치는 세 종류뿐이다.**
 
@@ -15,10 +17,12 @@ Git으로 팀 프로젝트를 처음 하는 팀원을 위한 규칙이다. Colab
    | `preprocess` | 모든 전처리 작업 | ❌ 이미 있음. 모두 여기서 |
    | `model/<모델명>` | 모델 하나 (예: `model/knn`) | ✅ **새 모델을 추가할 때만** |
 
-3. **기존 모델을 고칠 때는 그 모델 이름의 브랜치에서 작업하고, 그 브랜치로 PR을 연다.** KNN 수정은 언제나 `model/knn`.
+3. **기존 모델을 고칠 때는 그 모델 이름의 브랜치에서 작업한다.** KNN 수정은 언제나 `model/knn`.
 4. **이 세 종류 말고는 브랜치를 만들지 않는다.** `docs/...`, `fix/...`, `test`, 개인 이름 브랜치 모두 만들지 않는다.
-5. **브랜치는 병합 후에도 지우지 않는다.** 계속 같은 브랜치에서 작업한다.
-6. **데이터·모델 파일·토큰은 Git에 올리지 않는다.** 데이터·모델은 Drive, 토큰은 Secrets.
+5. **공유·중간 저장은 push만 한다. PR은 그 브랜치에서 더 이상 고칠 게 없을 것 같을 때 병합용으로만 연다.** (2026-11-30)
+6. **모델 노트북은 통합 노트북 `notebooks/2_models/main.ipynb` 하나다.** 모델마다 섹션을 하나씩 더하고, 모든 모델을 같은 데이터·분할·지표로 차례로 돌려 비교·결합한다. 모델 코드는 `src/models/<모델명>.py`에 둔다. (2026-11-30, 2-2절)
+7. **브랜치는 병합 후에도 지우지 않는다.** 계속 같은 브랜치에서 작업한다.
+8. **데이터·모델 파일·토큰은 Git에 올리지 않는다.** 데이터·모델은 Drive, 토큰은 Secrets.
 
 Colab 도우미(`colab.setup`, `colab.push`)는 이 규칙을 지키지 않으면 멈추고 이유를 알려 준다.
 
@@ -34,17 +38,24 @@ Colab 도우미(`colab.setup`, `colab.push`)는 이 규칙을 지키지 않으�
 | 데이터 정리·crop·특징 만들기 등 전처리 | `preprocess` |
 | 새 모델 KNN 추가 | `model/knn` **새로 만들기** |
 | KNN의 k 값 바꾸기, KNN 오류 수정 | `model/knn` (이미 있음) |
-| SVM과 KNN 비교 그래프 | 결과 정리용이면 `common`, 특정 모델의 실험이면 그 모델 브랜치 |
+| SVM과 KNN 비교 그래프 | 통합 노트북의 비교 셀이 자동으로 만든다. 비교 방식 자체를 바꾸려면 먼저 팀과 조율 |
 
-### 2-2. 모델 브랜치가 다룰 수 있는 파일
+### 2-2. 모델 브랜치가 다룰 수 있는 파일과 통합 노트북
 
-`model/knn` 브랜치에서 고치는 파일은 다음뿐이다.
+모델들은 결국 차례로 거쳐 합쳐 써야 하므로, 모델 노트북을 모델마다 따로 두지 않고 **통합 노트북 하나(`notebooks/2_models/main.ipynb`)**를 계속 업데이트한다. 첫 버전은 `model/resnet18` 브랜치에서 만들었으며, 그 브랜치가 병합되면 `main`에 들어온다.
+
+`model/knn` 브랜치에서 고치는 것은 다음뿐이다.
 
 ```text
-notebooks/2_models/knn*.ipynb
-src/models/knn.py           (필요하면 src/models/knn/ 폴더)
-reports/experiments/*_knn/  (실험 기록)
+src/models/knn.py                         모델 코드 (필요하면 src/models/knn/ 폴더)
+notebooks/2_models/main.ipynb 의 KNN 섹션   학습 → 조정 → RESULTS["knn"] 등록
+reports/experiments/*                      KNN을 돌린 실험 기록
 ```
+
+- 통합 노트북의 모델 섹션은 노트북 안 **"모델 추가 방법"** 형식을 따른다. 예측은 `{"logits", "y", "object_id"}` 형식으로 돌려주고 `RESULTS["<모델명>"]`에 등록하면, 비교·기록·최종 평가 셀이 자동으로 그 모델에도 적용된다.
+- **다른 모델의 섹션과 공통 셀(데이터·비교·기록·최종 평가)은 고치지 않는다.** 공통 셀을 바꿔야 하면 먼저 팀과 이야기한다.
+- 노트북은 여러 브랜치가 같은 파일을 고치므로 충돌이 나기 쉽다. **고치기 전에 `git merge origin/main`(또는 PR 화면의 Update branch)으로 최신 통합 노트북을 받고**, 내 섹션만 더한다. 충돌이 나면 6절대로 양쪽 셀을 모두 살려 합친다.
+- 모델별 노트북(`notebooks/2_models/<모델명>.ipynb`)은 새로 만들지 않는다.
 
 다른 모델 파일, 전처리 코드, 공통 코드, 문서를 고쳐야 하면 그 일은 `common`이나 `preprocess`에서 따로 한다. 그래야 PR 하나가 한 가지 일만 담고, 모델끼리 충돌하지 않는다.
 
@@ -63,13 +74,15 @@ main ─────●───────────────●───
           ↑ PR 병합        ↑ PR 병합          ↑ PR 병합
 common ───┴──●──●─────────┴──●──────────────┘        (문서·공통: 계속 여기서)
 preprocess ──●──●──●──────────┘                       (전처리: 계속 여기서)
-model/knn ────●──●──(PR)──●──●──(PR)──▶               (KNN: 계속 여기서)
-model/svm ──────────●──●──(PR)──▶                     (SVM: 새 모델이라 새로 만듦)
+model/knn ────●──●──●──●──●──(PR)──▶                  (KNN: push로 공유, 끝날 때 PR)
+model/svm ──────────●──●──●──(PR)──▶                  (SVM: 새 모델이라 새로 만듦)
 ```
+(● = 커밋·push. 팀원은 push된 브랜치를 받아 보며 함께 작업한다.)
 
-- 일정 단위(예: 기능 하나, 실험 하나)가 끝나면 그 브랜치에서 `main`으로 PR을 연다.
-- 병합 후에도 같은 브랜치에서 계속 작업하고, 다음 단위가 끝나면 다시 PR을 연다.
-- 다른 브랜치가 `main`에 합쳐져 내 브랜치가 뒤처지면 PR 화면의 **Update branch** 버튼으로 `main`의 변경을 받는다. 로컬에서는 `git merge origin/main`.
+- **작업 공유와 중간 저장은 push만 한다.** 팀원은 그 브랜치를 받아(`git switch model/knn` 또는 Colab에서 `BRANCH = "model/knn"`) 최신 내용을 본다.
+- **PR은 그 브랜치에서 더 이상 수정이 없을 것 같을 때 병합용으로만 연다.** `colab.push()`가 매번 PR 링크를 출력하지만, 병합할 때가 아니면 열지 않는다.
+- 병합 후에도 같은 브랜치는 지우지 않는다. 나중에 다시 고칠 일이 생기면 같은 브랜치에서 이어서 작업하고, 끝났을 때 다시 PR을 연다.
+- 다른 브랜치가 `main`에 합쳐져 내 브랜치가 뒤처지면 로컬에서 `git merge origin/main`으로 `main`의 변경을 받는다 (열린 PR이 있으면 PR 화면의 **Update branch** 버튼도 된다). 통합 노트북을 고치기 전에는 꼭 받는다.
 
 ### 2-5. 브랜치 목록 확인
 
@@ -87,8 +100,8 @@ model/svm ──────────●──●──(PR)──▶         
 | 상황 | 여는 노트북 | 첫 셀 |
 | --- | --- | --- |
 | 전처리 | `_template_preprocess.ipynb` 또는 `preprocess` 브랜치의 내 노트북 | `BRANCH = "preprocess"`, `NOTEBOOK = "notebooks/1_preprocess/<작업명>.ipynb"` |
-| 새 모델 | `_template_model.ipynb` | `BRANCH = "model/knn"`, `NEW_BRANCH = True` |
-| 기존 모델 수정 | `model/knn` 브랜치의 `knn.ipynb` | `BRANCH = "model/knn"`, `NEW_BRANCH = False` |
+| 새 모델 | `main` 브랜치의 `notebooks/2_models/main.ipynb` (통합 노트북) | `BRANCH = "model/knn"`, `NEW_BRANCH = True`, `NOTEBOOK = "notebooks/2_models/main.ipynb"` |
+| 기존 모델 수정 | `model/knn` 브랜치의 `notebooks/2_models/main.ipynb` | `BRANCH = "model/knn"`, `NEW_BRANCH = False`, `NOTEBOOK = "notebooks/2_models/main.ipynb"` |
 | 문서·공통 코드 | 로컬에서 하는 것을 권장 (3-2) | — |
 | 코드 보기만 | `check_connection.ipynb` | `BRANCH = "main"` |
 
@@ -137,6 +150,8 @@ docs: 연결 튜토리얼에 토큰 승인 대기 해결 방법 추가
 
 ## 4. PR로 main에 합치기
 
+PR은 그 브랜치에서 더 이상 고칠 게 없을 것 같을 때 **병합하려고** 연다. 공유·중간 저장은 push로 충분하다.
+
 1. GitHub 저장소 → **Pull requests → New pull request** → base `main` ← compare `내 브랜치`(`common`, `preprocess`, `model/knn` 중 하나). `colab.push()` 출력의 PR 링크를 눌러도 된다.
 2. 본문에는 [PR 틀](../.github/pull_request_template.md)이 자동으로 채워진다. 무엇을 왜 바꿨는지, 바꾼 파일, 실제로 확인한 것과 확인하지 못한 것을 적고 점검 항목에 체크한다.
 3. 같은 브랜치에 이미 열린 PR이 있으면 새로 열지 않는다. 브랜치에 올리면 열린 PR에 자동으로 추가된다.
@@ -150,15 +165,19 @@ Claude Code·Codex 등은 저장소의 [AGENTS.md](../AGENTS.md)를 읽고 같�
 
 **문서·공통 작업**
 
-> AGENTS.md와 docs/COLLABORATION.md를 읽고 `common` 브랜치로 바꿔 최신 내용을 받아 줘. SETUP_GUIDE.md에 ○○ 내용을 추가하고, 커밋·push한 뒤 main으로 가는 PR이 없으면 만들어 줘. 병합은 하지 마.
+> AGENTS.md와 docs/COLLABORATION.md를 읽고 `common` 브랜치로 바꿔 최신 내용을 받아 줘. SETUP_GUIDE.md에 ○○ 내용을 추가하고 커밋·push까지만 해 줘. PR은 만들지 마.
 
 **새 모델 추가**
 
-> AGENTS.md를 읽고, 먼저 `git fetch`로 `model/knn`이 있는지 확인해 줘. 없으면 main에서 `model/knn`을 새로 만들고 `src/models/knn.py`와 `notebooks/2_models/knn.ipynb`만 만들어. 다른 모델·전처리·공통 코드는 건드리지 마.
+> AGENTS.md를 읽고, 먼저 `git fetch`로 `model/knn`이 있는지 확인해 줘. 없으면 main에서 `model/knn`을 새로 만들고 `src/models/knn.py`를 만든 뒤, 통합 노트북 `notebooks/2_models/main.ipynb`에 KNN 섹션만 추가해 줘. 다른 모델 섹션·공통 셀·전처리·공통 코드는 건드리지 마. 커밋·push까지만 하고 PR은 만들지 마.
 
 **기존 모델 수정**
 
-> `model/knn` 브랜치로 바꾸고 최신 내용을 받아 줘. KNN에 거리 가중치 옵션을 추가하고, 이 브랜치의 KNN 파일만 고쳐. 커밋·push하고 `model/knn` → main PR을 만들어 줘. 데이터가 없으면 실행하지 못한 부분을 따로 알려 줘.
+> `model/knn` 브랜치로 바꾸고 최신 내용을 받아 줘. KNN에 거리 가중치 옵션을 추가하고, `src/models/knn.py`와 통합 노트북의 KNN 섹션만 고쳐. 커밋·push해 줘. 데이터가 없으면 실행하지 못한 부분을 따로 알려 줘.
+
+**브랜치 작업 마무리 (병합용 PR)**
+
+> `model/knn`에서 더 고칠 게 없어. 최신 main을 합쳐 충돌이 없는지 확인하고, PR 틀을 채워 `model/knn` → main PR을 만들어 줘. 병합은 하지 마.
 
 **PR 검토**
 

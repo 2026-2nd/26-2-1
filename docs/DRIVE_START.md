@@ -56,7 +56,11 @@
     model/<모델명>    모델 하나 (예: model/knn)       → 새 모델을 추가할 때만 새로 만들기
                                                       기존 모델 수정은 그 모델 브랜치에서
 
+  - 공유·중간 저장은 마지막 셀(colab.push)로 push만 합니다.
+    PR 은 그 브랜치에서 더 고칠 게 없을 때 병합용으로만 엽니다.
   - main 에는 직접 올리지 않고 PR 로만 합칩니다. 병합은 'Create a merge commit', 'Delete branch'는 누르지 않기.
+  - 모델 노트북은 통합 노트북 notebooks/2_models/main.ipynb 하나입니다.
+    모델마다 섹션을 하나씩 더하고(첫 셀 NOTEBOOK = "notebooks/2_models/main.ipynb"), 다른 모델 섹션은 고치지 않습니다.
   - 노트북: 첫 셀(BRANCH 지정) → 작업 → 마지막 셀(colab.push)로 GitHub에 올리기.
   - Colab 런타임이 끊기면 올리지 않은 코드는 사라집니다. 자주 올리세요.
   - 토큰·API 키는 노트북·카톡·문서에 붙여 넣지 않습니다.
