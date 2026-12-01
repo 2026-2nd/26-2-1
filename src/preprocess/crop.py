@@ -7,8 +7,10 @@
 - 자르는 방법: 박스의 긴 변 × 1.1(여백 10%)인 정사각형을 박스 가운데에 맞춰 자르고 224×224로 줄인다.
   정사각형으로 자르므로 물건 모양(가로세로 비율)이 찌그러지지 않는다.
   사진 밖으로 나가는 부분은 검은색으로 채워진다(PIL 기본 동작). 모든 클래스에 똑같이 적용된다.
-- 휴대폰 사진은 EXIF 회전 정보가 있을 수 있다. 라벨에 적힌 해상도(img_w×img_h)와 실제 사진 크기를 비교해
-  가로세로가 뒤바뀐 경우에만 EXIF대로 돌린 뒤 자른다(orient 열에 기록).
+- 회전: 휴대폰 사진에는 "보여 줄 때 돌려라"는 EXIF 회전 정보가 있다. 라벨 박스는 **돌린 사진**(폰 화면에 보이는 방향)
+  기준이므로, 회전 정보가 있으면 항상 EXIF대로 돌린 뒤 자른다(orient 열: as_is 또는 exif<번호>).
+  (2026-11-30 진단: 폰 사진 300장 중 297장에 회전 정보가 있었다. 라벨의 해상도는 돌리기 전 크기로 적혀 있지만
+  박스는 돌린 사진의 물건에 맞았다. 예전 코드는 "라벨 해상도가 뒤바뀐 경우에만" 돌려서 폰 crop 대부분이 틀렸었다.)
 - 큰 사진(긴 변 2,500px 이상)은 JPEG를 절반 크기로 읽어 속도를 높인다. 박스 좌표도 같은 비율로 줄인다.
 - 세트(split)마다 crops/<split>.zip 하나로 묶는다. 작은 파일 수만 개를 Drive에 따로 두면 매우 느리기 때문이다.
 - 이미 만든 세트 zip이 out_dir에 있으면 건너뛴다(중간에 끊겨도 이어서 할 수 있음).
@@ -68,25 +70,29 @@ def dhash(img: Image.Image, size: int = 8) -> str:
     return f"{bits:016x}"
 
 
-def _open(data: bytes, img_w, img_h):
-    """사진을 열고 (이미지, 박스 좌표 배율, 회전 처리 여부)를 돌려준다."""
+def _open(data: bytes, img_w=None, img_h=None):
+    """사진을 열고 (이미지, 박스 좌표 배율, 회전 기록)을 돌려준다.
+
+    라벨 박스는 EXIF 회전 정보대로 돌린 사진 기준이다 → 회전 정보가 있으면 항상 돌린다.
+    회전 정보가 없는 사진(실내형분류기 등)은 그대로 쓴다.
+    라벨에 적힌 해상도가 실제 사진 크기(돌리기 전·후 어느 쪽과도)와 다르면 orient 끝에 _size_mismatch를 붙여 표시만 한다.
+    """
     im = Image.open(io.BytesIO(data))
     raw_w, raw_h = im.size
-    orient = "as_is"
+    ori = im.getexif().get(274, 1) or 1          # 274 = EXIF Orientation (1 = 정상)
     try:
         lw, lh = int(float(img_w)), int(float(img_h))
+        size_ok = (lw, lh) in {(raw_w, raw_h), (raw_h, raw_w)}
     except (TypeError, ValueError):
-        lw = lh = None
-    if lw and (lw, lh) != (raw_w, raw_h) and (lh, lw) == (raw_w, raw_h):
-        im = ImageOps.exif_transpose(im)        # 라벨은 회전된 사진 기준
-        orient = "exif"
-    elif lw and (lw, lh) != (raw_w, raw_h):
-        orient = "size_mismatch"                # 라벨 해상도와 다르면 표시만 하고 그대로 둠
-    full_w = im.size[0]
-    if orient == "as_is" and max(raw_w, raw_h) >= HALF_FROM:
-        im.draft("RGB", (raw_w // 2, raw_h // 2))
+        size_ok = True                            # 라벨에 해상도가 없으면 확인하지 않음
+    if max(raw_w, raw_h) >= HALF_FROM:
+        im.draft("RGB", (raw_w // 2, raw_h // 2)) # 절반 크기로 빨리 읽기
+    scale = im.size[0] / raw_w                    # 가로·세로 같은 비율로 줄어든다
+    if ori != 1:
+        im = ImageOps.exif_transpose(im)          # 폰 화면에 보이는 방향으로 돌림
     im = im.convert("RGB")
-    return im, im.size[0] / full_w, orient
+    orient = ("as_is" if ori == 1 else f"exif{ori}") + ("" if size_ok else "_size_mismatch")
+    return im, scale, orient
 
 
 def _crop(im: Image.Image, x, y, w, h, scale: float) -> Image.Image:
