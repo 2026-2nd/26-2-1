@@ -1,0 +1,197 @@
+{
+  "notebook": "notebooks/2_models/main.ipynb",
+  "branch": "model/logreg",
+  "commit": "1a13f60d8eb2d8bb0d55f1a6d2f0333dcc59ca46",
+  "status": "완료(조정까지)",
+  "uncommitted_files": [
+    "?? reports/",
+    "?? src/models/logreg.py"
+  ],
+  "data": {
+    "crops_final": "processed/crops/crops_final.csv.gz",
+    "crops_final_sha256": "04be358b081061798bb3177ae943664025f79087fa9a82bf7274e8d29002d566",
+    "label_config": "labels-v1",
+    "splits": [
+      "train",
+      "val",
+      "test"
+    ],
+    "mix_phone_train": false,
+    "phone_split_rule": null,
+    "n_available": {
+      "train": 17820,
+      "val": 3803,
+      "test": 3822
+    }
+  },
+  "target_misguide": 0.05,
+  "seed": 42,
+  "env": {
+    "python": "3.13.18",
+    "torch": "2.14.1+cpu",
+    "torchvision": "0.29.1+cpu",
+    "sklearn": "1.6.1",
+    "numpy": "2.4.6",
+    "pandas": "2.2.3",
+    "cuda": null
+  },
+  "models": {
+    "logreg": {
+      "config": {
+        "seed": 42,
+        "Cs": [
+          0.001,
+          0.01,
+          0.1,
+          1.0
+        ],
+        "max_iter": 2000,
+        "max_per_class": null,
+        "feature_version": "hand_v1"
+      },
+      "best_epoch": null,
+      "history": [
+        {
+          "C": 0.001,
+          "val_loss": 1.9445,
+          "val_verdict_macro_f1": 0.5623,
+          "val_class_macro_f1": 0.364,
+          "val_misguide": 0.5273,
+          "n_iter": 132,
+          "sec": 30.2
+        },
+        {
+          "C": 0.01,
+          "val_loss": 2.1159,
+          "val_verdict_macro_f1": 0.5925,
+          "val_class_macro_f1": 0.3735,
+          "val_misguide": 0.4759,
+          "n_iter": 177,
+          "sec": 40.8
+        },
+        {
+          "C": 0.1,
+          "val_loss": 2.8553,
+          "val_verdict_macro_f1": 0.5772,
+          "val_class_macro_f1": 0.3633,
+          "val_misguide": 0.4663,
+          "n_iter": 280,
+          "sec": 65.9
+        },
+        {
+          "C": 1.0,
+          "val_loss": 5.6788,
+          "val_verdict_macro_f1": 0.5658,
+          "val_class_macro_f1": 0.3379,
+          "val_misguide": 0.4605,
+          "n_iter": 355,
+          "sec": 84.2
+        }
+      ],
+      "n_used": null,
+      "calibration": {
+        "B": {
+          "T": 1.72502098007143,
+          "tau": {
+            "tau": 0.76,
+            "n_auto": 563,
+            "n_gen_auto": 162,
+            "coverage": 0.148,
+            "auto_acc": 0.8153,
+            "auto_general_to_recycle": 0.4321,
+            "general_to_recycle_all": 0.045,
+            "met_target": false
+          }
+        }
+      },
+      "tuning": {
+        "val": {
+          "raw": {
+            "n": 3803,
+            "class_acc": 0.3826,
+            "class_macro_f1": 0.3735,
+            "verdict_acc": 0.5908,
+            "verdict_macro_f1": 0.5925,
+            "general_to_recycle": 0.4759,
+            "separate_recall": 0.5133,
+            "nll": 2.1159,
+            "ece_class": 0.1772,
+            "ece_verdict": 0.1415,
+            "battery_recall": 0.8667,
+            "battery_separate_recall": 0.8578
+          },
+          "calibrated": {
+            "n": 3803,
+            "class_acc": 0.3826,
+            "class_macro_f1": 0.3735,
+            "verdict_acc": 0.5795,
+            "verdict_macro_f1": 0.5628,
+            "general_to_recycle": 0.501,
+            "separate_recall": 0.4022,
+            "nll": 1.9155,
+            "ece_class": 0.0205,
+            "ece_verdict": 0.0463,
+            "battery_recall": 0.8667,
+            "battery_separate_recall": 0.7333
+          },
+          "at_tau": {
+            "tau": 0.76,
+            "n_auto": 563,
+            "n_gen_auto": 162,
+            "coverage": 0.148,
+            "auto_acc": 0.8153,
+            "auto_general_to_recycle": 0.4321,
+            "general_to_recycle_all": 0.045
+          },
+          "T": 1.72502098007143,
+          "tau": 0.76,
+          "per_item": [
+            {
+              "item": "비닐",
+              "n": 450,
+              "general_f1": 0.3565,
+              "general_to_recycle": 0.7067
+            },
+            {
+              "item": "유리병",
+              "n": 447,
+              "general_f1": 0.7579,
+              "general_to_recycle": 0.3036
+            },
+            {
+              "item": "종이",
+              "n": 450,
+              "general_f1": 0.5519,
+              "general_to_recycle": 0.4311
+            },
+            {
+              "item": "종이컵",
+              "n": 450,
+              "general_f1": 0.3476,
+              "general_to_recycle": 0.7111
+            },
+            {
+              "item": "캔",
+              "n": 433,
+              "general_f1": 0.575,
+              "general_to_recycle": 0.4375
+            },
+            {
+              "item": "페트",
+              "n": 448,
+              "general_f1": 0.6801,
+              "general_to_recycle": 0.3244
+            },
+            {
+              "item": "플라스틱",
+              "n": 450,
+              "general_f1": 0.4833,
+              "general_to_recycle": 0.5867
+            }
+          ]
+        }
+      },
+      "weights": null
+    }
+  }
+}
