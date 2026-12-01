@@ -1,0 +1,717 @@
+{
+  "notebook": "notebooks/2_models/main.ipynb",
+  "branch": "model/svm",
+  "commit": "55c7adcbf8be0d992311aa69c063ae22c359f24e",
+  "status": "완료(조정까지)",
+  "uncommitted_files": [
+    "M src/models/svm.py",
+    "?? reports/experiments/20261201-081926_main/"
+  ],
+  "data": {
+    "crops_final": "processed/crops/crops_final.csv.gz",
+    "crops_final_sha256": "4c2de2614676cdcc0878468b235de2a00efcec8b5b3478da3c8846989b609287",
+    "split_zips": {
+      "train": {
+        "sha256": "7913bb371be1db1a56c0bacebbd02e6ace27943d0eb0d901ea401ce0dc9ea48e",
+        "size": 183703395
+      },
+      "val": {
+        "sha256": "30ce5e6fd2bdd76506df9ea491a7325eb084d5756b24209844d88cb956d90a48",
+        "size": 38748308
+      },
+      "test": {
+        "sha256": "1bf1cc2da62db92a82a3ed5bed78a7544405bee95f7ad386fbf1ec4543705e91",
+        "size": 37481715
+      },
+      "phone_tune": {
+        "sha256": "800669ca8ec74985ab039a18f9718caac0f82ec2821c931e5b7902f469a76eaf",
+        "size": 84268180
+      },
+      "phone_final": {
+        "sha256": "ab6f31440b8ba07e2973dca625064d55824917492e7f3d2256b4b92747d8a940",
+        "size": 137414981
+      },
+      "phone_train": {
+        "sha256": "e689a2d8323e68cf435328b1912fc4854637b43a838f6b6dc4fed40a6f75e8b9",
+        "size": 81959464
+      }
+    },
+    "zip_check": {
+      "train": {
+        "n_rows": 17820,
+        "n_checked": 25,
+        "hamming_median": 0.0,
+        "hamming_max": 3
+      },
+      "val": {
+        "n_rows": 3803,
+        "n_checked": 25,
+        "hamming_median": 0.0,
+        "hamming_max": 3
+      },
+      "test": {
+        "n_rows": 3822,
+        "n_checked": 25,
+        "hamming_median": 0.0,
+        "hamming_max": 2
+      },
+      "phone_tune": {
+        "n_rows": 5100,
+        "n_checked": 25,
+        "hamming_median": 0.0,
+        "hamming_max": 2
+      },
+      "phone_final": {
+        "n_rows": 8500,
+        "n_checked": 25,
+        "hamming_median": 0.0,
+        "hamming_max": 1
+      },
+      "phone_train": {
+        "n_rows": 5100,
+        "n_checked": 25,
+        "hamming_median": 0.0,
+        "hamming_max": 2
+      }
+    },
+    "orient_counts": {
+      "phone_tune": {
+        "exif6": 2722,
+        "exif5": 1112,
+        "exif8": 954,
+        "exif3": 185,
+        "as_is": 127
+      },
+      "phone_final": {
+        "exif6": 5183,
+        "exif8": 2593,
+        "exif5": 531,
+        "exif3": 115,
+        "as_is": 78
+      },
+      "phone_train": {
+        "exif6": 3427,
+        "exif5": 1140,
+        "exif8": 395,
+        "as_is": 114,
+        "exif3": 24
+      }
+    },
+    "use_phone": true,
+    "label_config": "labels-v1",
+    "splits": [
+      "train",
+      "val",
+      "test",
+      "phone_tune",
+      "phone_final",
+      "phone_train"
+    ],
+    "mix_phone_train": false,
+    "phone_split_rule": "make_split.py: 기기×날짜 묶음, StratifiedGroupKFold 4조각 → tune 1/final 2/train 1, 클래스당 300/500/300, seed 42 (모델 실행 전 고정)",
+    "n_available": {
+      "train": 17820,
+      "val": 3803,
+      "test": 3822,
+      "phone_tune": 5100,
+      "phone_final": 8500,
+      "phone_train": 5100
+    }
+  },
+  "target_misguide": 0.05,
+  "seed": 42,
+  "env": {
+    "python": "3.13.18",
+    "torch": "2.14.1+cpu",
+    "torchvision": "0.29.1+cpu",
+    "sklearn": "1.6.1",
+    "numpy": "2.4.6",
+    "pandas": "2.2.3",
+    "cuda": null
+  },
+  "models": {
+    "svm": {
+      "config": {
+        "seed": 42,
+        "Cs": [
+          1.0,
+          3.0,
+          10.0
+        ],
+        "gamma_mults": [
+          0.5,
+          1.0,
+          2.0
+        ],
+        "pca": null,
+        "cv": 3,
+        "search_per_class": 300,
+        "cache_mb": 1000,
+        "max_per_class": null,
+        "feature_version": "hand_v1"
+      },
+      "best_epoch": null,
+      "history": [
+        {
+          "stage": "search",
+          "C": 1.0,
+          "gamma_mult": 0.5,
+          "gamma": 0.0002729257641921397,
+          "n_train": 5100,
+          "train_class_acc": 0.599,
+          "val_class_acc": 0.32,
+          "val_loss": 2.1223,
+          "val_verdict_macro_f1": 0.3861,
+          "val_class_macro_f1": 0.275,
+          "val_misguide": 0.614,
+          "n_sv": 4997,
+          "sec": 207.1,
+          "round": 1
+        },
+        {
+          "stage": "search",
+          "C": 1.0,
+          "gamma_mult": 1.0,
+          "gamma": 0.0005458515283842794,
+          "n_train": 5100,
+          "train_class_acc": 0.6545,
+          "val_class_acc": 0.3266,
+          "val_loss": 2.1034,
+          "val_verdict_macro_f1": 0.3804,
+          "val_class_macro_f1": 0.2807,
+          "val_misguide": 0.5909,
+          "n_sv": 5053,
+          "sec": 214.9,
+          "round": 1
+        },
+        {
+          "stage": "search",
+          "C": 1.0,
+          "gamma_mult": 2.0,
+          "gamma": 0.001091703056768559,
+          "n_train": 5100,
+          "train_class_acc": 0.6622,
+          "val_class_acc": 0.3266,
+          "val_loss": 2.1369,
+          "val_verdict_macro_f1": 0.3597,
+          "val_class_macro_f1": 0.2836,
+          "val_misguide": 0.5896,
+          "n_sv": 5098,
+          "sec": 219.9,
+          "round": 1
+        },
+        {
+          "stage": "search",
+          "C": 3.0,
+          "gamma_mult": 0.5,
+          "gamma": 0.0002729257641921397,
+          "n_train": 5100,
+          "train_class_acc": 0.7069,
+          "val_class_acc": 0.3447,
+          "val_loss": 2.0712,
+          "val_verdict_macro_f1": 0.462,
+          "val_class_macro_f1": 0.3042,
+          "val_misguide": 0.5607,
+          "n_sv": 4995,
+          "sec": 201.4,
+          "round": 1
+        },
+        {
+          "stage": "search",
+          "C": 3.0,
+          "gamma_mult": 1.0,
+          "gamma": 0.0005458515283842794,
+          "n_train": 5100,
+          "train_class_acc": 0.71,
+          "val_class_acc": 0.3463,
+          "val_loss": 2.0739,
+          "val_verdict_macro_f1": 0.4396,
+          "val_class_macro_f1": 0.3002,
+          "val_misguide": 0.5658,
+          "n_sv": 5073,
+          "sec": 210.1,
+          "round": 1
+        },
+        {
+          "stage": "search",
+          "C": 3.0,
+          "gamma_mult": 2.0,
+          "gamma": 0.001091703056768559,
+          "n_train": 5100,
+          "train_class_acc": 0.6739,
+          "val_class_acc": 0.3361,
+          "val_loss": 2.1186,
+          "val_verdict_macro_f1": 0.3709,
+          "val_class_macro_f1": 0.2908,
+          "val_misguide": 0.5864,
+          "n_sv": 5100,
+          "sec": 215.8,
+          "round": 1
+        },
+        {
+          "stage": "search",
+          "C": 10.0,
+          "gamma_mult": 0.5,
+          "gamma": 0.0002729257641921397,
+          "n_train": 5100,
+          "train_class_acc": 0.7173,
+          "val_class_acc": 0.3442,
+          "val_loss": 2.0699,
+          "val_verdict_macro_f1": 0.4692,
+          "val_class_macro_f1": 0.3,
+          "val_misguide": 0.5562,
+          "n_sv": 5013,
+          "sec": 201.4,
+          "round": 1
+        },
+        {
+          "stage": "search",
+          "C": 10.0,
+          "gamma_mult": 1.0,
+          "gamma": 0.0005458515283842794,
+          "n_train": 5100,
+          "train_class_acc": 0.7098,
+          "val_class_acc": 0.3453,
+          "val_loss": 2.0744,
+          "val_verdict_macro_f1": 0.4395,
+          "val_class_macro_f1": 0.299,
+          "val_misguide": 0.5645,
+          "n_sv": 5073,
+          "sec": 213.1,
+          "round": 1
+        },
+        {
+          "stage": "search",
+          "C": 10.0,
+          "gamma_mult": 2.0,
+          "gamma": 0.001091703056768559,
+          "n_train": 5100,
+          "train_class_acc": 0.6739,
+          "val_class_acc": 0.3361,
+          "val_loss": 2.1186,
+          "val_verdict_macro_f1": 0.3709,
+          "val_class_macro_f1": 0.2908,
+          "val_misguide": 0.5864,
+          "n_sv": 5100,
+          "sec": 221.4,
+          "round": 1
+        },
+        {
+          "stage": "final",
+          "C": 10.0,
+          "gamma_mult": 0.5,
+          "gamma": 0.0002729257641921397,
+          "n_train": 17820,
+          "train_class_acc": 0.7778,
+          "val_class_acc": 0.4039,
+          "val_loss": 1.9072,
+          "val_verdict_macro_f1": 0.5734,
+          "val_class_macro_f1": 0.362,
+          "val_misguide": 0.5273,
+          "n_sv": 16792,
+          "sec": 1484.7,
+          "round": 1
+        },
+        {
+          "stage": "search",
+          "round": 2,
+          "C": 10.0,
+          "gamma_mult": 0.25,
+          "gamma": 0.00013646288209606986,
+          "n_train": 5100,
+          "train_class_acc": 0.7184,
+          "val_class_acc": 0.3389,
+          "val_loss": 2.08,
+          "val_verdict_macro_f1": 0.4832,
+          "val_class_macro_f1": 0.2982,
+          "val_misguide": 0.5613,
+          "n_sv": 4939,
+          "sec": 144.3
+        },
+        {
+          "stage": "search",
+          "round": 2,
+          "C": 10.0,
+          "gamma_mult": 0.5,
+          "gamma": 0.0002729257641921397,
+          "n_train": 5100,
+          "train_class_acc": 0.7173,
+          "val_class_acc": 0.3442,
+          "val_loss": 2.0699,
+          "val_verdict_macro_f1": 0.4692,
+          "val_class_macro_f1": 0.3,
+          "val_misguide": 0.5562,
+          "n_sv": 5013,
+          "sec": 131.0
+        },
+        {
+          "stage": "search",
+          "round": 2,
+          "C": 30.0,
+          "gamma_mult": 0.25,
+          "gamma": 0.00013646288209606986,
+          "n_train": 5100,
+          "train_class_acc": 0.7243,
+          "val_class_acc": 0.3339,
+          "val_loss": 2.0788,
+          "val_verdict_macro_f1": 0.4815,
+          "val_class_macro_f1": 0.2923,
+          "val_misguide": 0.5568,
+          "n_sv": 4947,
+          "sec": 122.7
+        },
+        {
+          "stage": "search",
+          "round": 2,
+          "C": 30.0,
+          "gamma_mult": 0.5,
+          "gamma": 0.0002729257641921397,
+          "n_train": 5100,
+          "train_class_acc": 0.7192,
+          "val_class_acc": 0.3447,
+          "val_loss": 2.0702,
+          "val_verdict_macro_f1": 0.4704,
+          "val_class_macro_f1": 0.3005,
+          "val_misguide": 0.5568,
+          "n_sv": 5013,
+          "sec": 128.7
+        },
+        {
+          "stage": "search",
+          "round": 2,
+          "C": 100.0,
+          "gamma_mult": 0.25,
+          "gamma": 0.00013646288209606986,
+          "n_train": 5100,
+          "train_class_acc": 0.7243,
+          "val_class_acc": 0.3337,
+          "val_loss": 2.0789,
+          "val_verdict_macro_f1": 0.4793,
+          "val_class_macro_f1": 0.292,
+          "val_misguide": 0.5575,
+          "n_sv": 4947,
+          "sec": 137.0
+        },
+        {
+          "stage": "search",
+          "round": 2,
+          "C": 100.0,
+          "gamma_mult": 0.5,
+          "gamma": 0.0002729257641921397,
+          "n_train": 5100,
+          "train_class_acc": 0.7192,
+          "val_class_acc": 0.3447,
+          "val_loss": 2.0702,
+          "val_verdict_macro_f1": 0.4704,
+          "val_class_macro_f1": 0.3005,
+          "val_misguide": 0.5568,
+          "n_sv": 5013,
+          "sec": 141.5
+        },
+        {
+          "stage": "final",
+          "round": 2,
+          "C": 10.0,
+          "gamma_mult": 0.25,
+          "gamma": 0.00013646288209606986,
+          "n_train": 17820,
+          "train_class_acc": 0.7492,
+          "val_class_acc": 0.3934,
+          "val_loss": 1.9251,
+          "val_verdict_macro_f1": 0.5743,
+          "val_class_macro_f1": 0.3516,
+          "val_misguide": 0.5279,
+          "n_sv": 16195,
+          "sec": 1216.9
+        }
+      ],
+      "n_used": null,
+      "calibration": {
+        "B": {
+          "T": 0.9335807050672561,
+          "tau": {
+            "tau": 0.78,
+            "n_auto": 133,
+            "n_gen_auto": 46,
+            "coverage": 0.035,
+            "auto_acc": 0.7669,
+            "auto_general_to_recycle": 0.4783,
+            "general_to_recycle_all": 0.0141,
+            "met_target": false
+          }
+        },
+        "phone": {
+          "T": 8.125469516476036,
+          "tau": {
+            "tau": 0.3,
+            "n_auto": 5100,
+            "n_gen_auto": 2100,
+            "coverage": 1.0,
+            "auto_acc": 0.4694,
+            "auto_general_to_recycle": 0.9943,
+            "general_to_recycle_all": 0.9943,
+            "met_target": false
+          }
+        }
+      },
+      "tuning": {
+        "val": {
+          "raw": {
+            "n": 3803,
+            "class_acc": 0.3934,
+            "class_macro_f1": 0.3516,
+            "verdict_acc": 0.5819,
+            "verdict_macro_f1": 0.5743,
+            "general_to_recycle": 0.5279,
+            "separate_recall": 0.4867,
+            "nll": 1.9251,
+            "ece_class": 0.0883,
+            "ece_verdict": 0.0254,
+            "battery_recall": 0.9422,
+            "battery_separate_recall": 0.8356
+          },
+          "calibrated": {
+            "n": 3803,
+            "class_acc": 0.3934,
+            "class_macro_f1": 0.3516,
+            "verdict_acc": 0.5845,
+            "verdict_macro_f1": 0.582,
+            "general_to_recycle": 0.5273,
+            "separate_recall": 0.5289,
+            "nll": 1.923,
+            "ece_class": 0.0813,
+            "ece_verdict": 0.0306,
+            "battery_recall": 0.9422,
+            "battery_separate_recall": 0.8756
+          },
+          "at_tau": {
+            "tau": 0.78,
+            "n_auto": 133,
+            "n_gen_auto": 46,
+            "coverage": 0.035,
+            "auto_acc": 0.7669,
+            "auto_general_to_recycle": 0.4783,
+            "general_to_recycle_all": 0.0141
+          },
+          "T": 0.9335807050672561,
+          "tau": 0.78,
+          "per_item": [
+            {
+              "item": "비닐",
+              "n": 450,
+              "general_f1": 0.4831,
+              "general_to_recycle": 0.5644
+            },
+            {
+              "item": "유리병",
+              "n": 447,
+              "general_f1": 0.7123,
+              "general_to_recycle": 0.3973
+            },
+            {
+              "item": "종이",
+              "n": 450,
+              "general_f1": 0.5342,
+              "general_to_recycle": 0.4267
+            },
+            {
+              "item": "종이컵",
+              "n": 450,
+              "general_f1": 0.3401,
+              "general_to_recycle": 0.7156
+            },
+            {
+              "item": "캔",
+              "n": 433,
+              "general_f1": 0.5497,
+              "general_to_recycle": 0.4615
+            },
+            {
+              "item": "페트",
+              "n": 448,
+              "general_f1": 0.6313,
+              "general_to_recycle": 0.4711
+            },
+            {
+              "item": "플라스틱",
+              "n": 450,
+              "general_f1": 0.368,
+              "general_to_recycle": 0.6489
+            }
+          ]
+        },
+        "phone_tune": {
+          "raw": {
+            "n": 5100,
+            "class_acc": 0.1241,
+            "class_macro_f1": 0.0804,
+            "verdict_acc": 0.4473,
+            "verdict_macro_f1": 0.2608,
+            "general_to_recycle": 0.89,
+            "separate_recall": 0.0517,
+            "nll": 3.7976,
+            "ece_class": 0.1877,
+            "ece_verdict": 0.1983,
+            "battery_recall": 0.1867,
+            "battery_separate_recall": 0.0767
+          },
+          "calibrated": {
+            "n": 5100,
+            "class_acc": 0.1241,
+            "class_macro_f1": 0.0804,
+            "verdict_acc": 0.4694,
+            "verdict_macro_f1": 0.2167,
+            "general_to_recycle": 0.9943,
+            "separate_recall": 0.0,
+            "nll": 2.7957,
+            "ece_class": 0.0398,
+            "ece_verdict": 0.0122,
+            "battery_recall": 0.1867,
+            "battery_separate_recall": 0.0
+          },
+          "at_tau": {
+            "tau": 0.3,
+            "n_auto": 5100,
+            "n_gen_auto": 2100,
+            "coverage": 1.0,
+            "auto_acc": 0.4694,
+            "auto_general_to_recycle": 0.9943,
+            "general_to_recycle_all": 0.9943
+          },
+          "T": 8.125469516476036,
+          "tau": 0.3,
+          "per_item": [
+            {
+              "item": "비닐",
+              "n": 600,
+              "general_f1": 0.0,
+              "general_to_recycle": 1.0
+            },
+            {
+              "item": "유리병",
+              "n": 600,
+              "general_f1": 0.0066,
+              "general_to_recycle": 0.9967
+            },
+            {
+              "item": "종이",
+              "n": 600,
+              "general_f1": 0.0066,
+              "general_to_recycle": 0.9967
+            },
+            {
+              "item": "종이컵",
+              "n": 600,
+              "general_f1": 0.0066,
+              "general_to_recycle": 0.9967
+            },
+            {
+              "item": "캔",
+              "n": 600,
+              "general_f1": 0.0198,
+              "general_to_recycle": 0.99
+            },
+            {
+              "item": "페트",
+              "n": 600,
+              "general_f1": 0.0066,
+              "general_to_recycle": 0.9967
+            },
+            {
+              "item": "플라스틱",
+              "n": 600,
+              "general_f1": 0.0321,
+              "general_to_recycle": 0.9833
+            }
+          ]
+        },
+        "phone_tune_with_B_cal": {
+          "raw": {
+            "n": 5100,
+            "class_acc": 0.1241,
+            "class_macro_f1": 0.0804,
+            "verdict_acc": 0.4473,
+            "verdict_macro_f1": 0.2608,
+            "general_to_recycle": 0.89,
+            "separate_recall": 0.0517,
+            "nll": 3.7976,
+            "ece_class": 0.1877,
+            "ece_verdict": 0.1983,
+            "battery_recall": 0.1867,
+            "battery_separate_recall": 0.0767
+          },
+          "calibrated": {
+            "n": 5100,
+            "class_acc": 0.1241,
+            "class_macro_f1": 0.0804,
+            "verdict_acc": 0.4376,
+            "verdict_macro_f1": 0.2631,
+            "general_to_recycle": 0.8652,
+            "separate_recall": 0.0683,
+            "nll": 3.9279,
+            "ece_class": 0.206,
+            "ece_verdict": 0.2187,
+            "battery_recall": 0.1867,
+            "battery_separate_recall": 0.09
+          },
+          "at_tau": {
+            "tau": 0.78,
+            "n_auto": 987,
+            "n_gen_auto": 400,
+            "coverage": 0.1935,
+            "auto_acc": 0.5339,
+            "auto_general_to_recycle": 1.0,
+            "general_to_recycle_all": 0.1905
+          },
+          "T": 0.9335807050672561,
+          "tau": 0.78,
+          "per_item": [
+            {
+              "item": "비닐",
+              "n": 600,
+              "general_f1": 0.0132,
+              "general_to_recycle": 0.9867
+            },
+            {
+              "item": "유리병",
+              "n": 600,
+              "general_f1": 0.0455,
+              "general_to_recycle": 0.8333
+            },
+            {
+              "item": "종이",
+              "n": 600,
+              "general_f1": 0.1612,
+              "general_to_recycle": 0.83
+            },
+            {
+              "item": "종이컵",
+              "n": 600,
+              "general_f1": 0.1061,
+              "general_to_recycle": 0.9133
+            },
+            {
+              "item": "캔",
+              "n": 600,
+              "general_f1": 0.2041,
+              "general_to_recycle": 0.7733
+            },
+            {
+              "item": "페트",
+              "n": 600,
+              "general_f1": 0.0519,
+              "general_to_recycle": 0.8433
+            },
+            {
+              "item": "플라스틱",
+              "n": 600,
+              "general_f1": 0.1006,
+              "general_to_recycle": 0.8767
+            }
+          ]
+        }
+      },
+      "weights": null
+    }
+  }
+}

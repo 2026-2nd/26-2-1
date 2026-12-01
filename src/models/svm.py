@@ -18,6 +18,9 @@ val = svm.predict(clf, feats["val"], n_classes=17)   # ResNet18과 같은 형식
   뽑아 하고(seed 고정), 고른 설정으로 train 전체에 다시 학습한다.
 - γ는 sklearn 기본값 "scale"(= 1 / (특징 수 × 분산))에 배수(gamma_mults)를 곱해 후보를 만든다.
 - 기록(history)에 train 정확도도 남긴다. train과 val 점수 차이가 크면 과적합이다(보고서의 과적합 분석용).
+- 개선 실험(2026-12-01~): search()로 조합을 더 재고(round 번호로 구분, 같은 seed라 라운드끼리 비교 가능),
+  best_setting()으로 모든 라운드 중 가장 좋은 조합을 고르고, 바뀌었으면 refit()으로 train 전체에 다시 학습한다.
+  1차 결과: 9가지 중 C=10·γ×0.5가 가장 좋았고 표의 구석이라, 2차에 C {10, 30, 100} × γ {×0.25, ×0.5}를 더 쟀다.
 - 출력 logits = log(clip(predict_proba, 1e-6)). 이후 rn.calibrate()의 온도 보정이 한 번 더 맞춘다.
 
 누수 방지
@@ -136,54 +139,95 @@ def _n_sv(clf) -> int:
         return -1
 
 
-def train(train_feats: dict, val_feats: dict, c2v: np.ndarray, cfg: Config, n_classes: int, log=print):
-    """(C, γ 배수) 조합마다 train 일부(클래스당 search_per_class장)로 학습해 val로 비교하고,
-    가장 좋은 조합으로 train 전체에 다시 학습한 모델을 돌려준다. history에 조합별 train·val 점수를 남긴다."""
+def _row(stage: str, C, gm, gamma, n_train, tr: dict, pub: dict, n_sv: int, sec: float, round_: int) -> dict:
+    return {"stage": stage, "round": int(round_), "C": float(C), "gamma_mult": float(gm), "gamma": float(gamma),
+            "n_train": int(n_train), "train_class_acc": tr["class_acc"], "val_class_acc": pub["class_acc"],
+            "val_loss": pub["nll"], "val_verdict_macro_f1": pub["verdict_macro_f1"],
+            "val_class_macro_f1": pub["class_macro_f1"], "val_misguide": pub["general_to_recycle"],
+            "n_sv": int(n_sv), "sec": round(float(sec), 1)}
+
+
+def search(train_feats: dict, val_feats: dict, c2v: np.ndarray, cfg: Config, n_classes: int,
+           round_: int = 1, log=print) -> list[dict]:
+    """(C, γ 배수) 조합마다 train 일부(클래스당 search_per_class장, seed 고정)로 학습해 val로 잰다.
+    조합별 train·val 점수 행(list[dict], stage="search")을 돌려준다. 모델은 남기지 않는다.
+    round_: 몇 번째 비교인지 (1 = 처음 9가지, 2 = 범위를 넓힌 개선 실험 …). 같은 seed라 라운드끼리 바로 비교된다."""
     from src.models import resnet18 as rn  # 공통 평가 함수
     n_feat = train_feats["X"].shape[1]
-    search = _subsample(train_feats, cfg.search_per_class, cfg.seed)
-    log(f"후보 비교: train {len(search['y']):,}장 (클래스당 최대 {cfg.search_per_class}), "
+    sub = _subsample(train_feats, cfg.search_per_class, cfg.seed)
+    log(f"[{round_}차 비교] train {len(sub['y']):,}장 (클래스당 최대 {cfg.search_per_class}), "
         f"조합 {len(cfg.Cs) * len(cfg.gamma_mults)}개, 특징 {cfg.pca or n_feat}차원")
-    history, best = [], {"key": None, "C": None, "gamma_mult": None}
+    rows = []
     for C in cfg.Cs:
         for gm in cfg.gamma_mults:
             t0 = time.time()
             clf, gamma = build(C, gm, n_feat, cfg)
-            clf.fit(search["X"], search["y"])
-            tr = rn.evaluate(predict(clf, search, n_classes)["logits"], search["y"], c2v)
+            clf.fit(sub["X"], sub["y"])
+            tr = rn.public(rn.evaluate(predict(clf, sub, n_classes)["logits"], sub["y"], c2v))
             v = predict(clf, val_feats, n_classes)
-            m = rn.evaluate(v["logits"], v["y"], c2v)
-            pub = rn.public(m)
-            row = {"stage": "search", "C": float(C), "gamma_mult": float(gm), "gamma": float(gamma),
-                   "n_train": int(len(search["y"])),
-                   "train_class_acc": rn.public(tr)["class_acc"], "val_class_acc": pub["class_acc"],
-                   "val_loss": pub["nll"], "val_verdict_macro_f1": pub["verdict_macro_f1"],
-                   "val_class_macro_f1": pub["class_macro_f1"], "val_misguide": pub["general_to_recycle"],
-                   "n_sv": _n_sv(clf), "sec": round(time.time() - t0, 1)}
-            history.append(row)
-            log(row)
-            key = (m["_verdict_macro_f1_raw"], -m["_nll_raw"])
-            if best["key"] is None or key > best["key"]:
-                best = {"key": key, "C": float(C), "gamma_mult": float(gm)}
+            pub = rn.public(rn.evaluate(v["logits"], v["y"], c2v))
+            rows.append(_row("search", C, gm, gamma, len(sub["y"]), tr, pub, _n_sv(clf), time.time() - t0, round_))
+            log(rows[-1])
             del clf
-    log(f"선택한 설정: C={best['C']}, γ 배수={best['gamma_mult']} (후보 비교 val 판정 Macro-F1 {best['key'][0]:.4f})")
+    return rows
 
-    # 고른 설정으로 train 전체에 다시 학습
+
+def best_setting(history: list[dict]) -> dict:
+    """비교 행(stage="search", 모든 라운드) 중 val 판정 Macro-F1이 가장 높은 (C, γ 배수).
+    동점이면 val NLL이 낮은 쪽 — 다른 모델과 같은 기준. 같은 조합을 여러 번 쟀으면 처음 값을 쓴다."""
+    h = pd.DataFrame([r for r in history if r.get("stage") == "search"])
+    if h.empty:
+        raise ValueError("비교 기록(stage='search')이 없습니다.")
+    h = h.drop_duplicates(["C", "gamma_mult"], keep="first")
+    b = h.sort_values(["val_verdict_macro_f1", "val_loss"], ascending=[False, True]).iloc[0]
+    return {"C": float(b["C"]), "gamma_mult": float(b["gamma_mult"]),
+            "val_verdict_macro_f1": float(b["val_verdict_macro_f1"]), "round": int(b.get("round", 1))}
+
+
+def refit(train_feats: dict, val_feats: dict, c2v: np.ndarray, cfg: Config, C: float, gamma_mult: float,
+          n_classes: int, round_: int = 1, log=print):
+    """고른 (C, γ 배수)로 train 전체에 다시 학습한다. (모델, 기록 행 stage="final")을 돌려준다."""
+    from src.models import resnet18 as rn
+    n_feat = train_feats["X"].shape[1]
     t0 = time.time()
-    clf, gamma = build(best["C"], best["gamma_mult"], n_feat, cfg)
+    clf, gamma = build(C, gamma_mult, n_feat, cfg)
     clf.fit(train_feats["X"], train_feats["y"])
     v = predict(clf, val_feats, n_classes)
     pub = rn.public(rn.evaluate(v["logits"], v["y"], c2v))
     tr_eval = _subsample(train_feats, cfg.search_per_class or 300, cfg.seed + 1)   # train 점수는 일부로만 잰다 (예측이 느려서)
     tr = rn.public(rn.evaluate(predict(clf, tr_eval, n_classes)["logits"], tr_eval["y"], c2v))
-    row = {"stage": "final", "C": best["C"], "gamma_mult": best["gamma_mult"], "gamma": float(gamma),
-           "n_train": int(len(train_feats["y"])), "train_class_acc": tr["class_acc"], "val_class_acc": pub["class_acc"],
-           "val_loss": pub["nll"], "val_verdict_macro_f1": pub["verdict_macro_f1"],
-           "val_class_macro_f1": pub["class_macro_f1"], "val_misguide": pub["general_to_recycle"],
-           "n_sv": _n_sv(clf), "sec": round(time.time() - t0, 1)}
-    history.append(row)
+    row = _row("final", C, gamma_mult, gamma, len(train_feats["y"]), tr, pub, _n_sv(clf), time.time() - t0, round_)
     log(row)
-    return clf, history
+    return clf, row
+
+
+def train(train_feats: dict, val_feats: dict, c2v: np.ndarray, cfg: Config, n_classes: int, log=print):
+    """처음 학습: search(조합 비교) → best_setting(가장 좋은 조합) → refit(train 전체에 다시 학습).
+    (모델, history)를 돌려준다. history에 조합별 train·val 점수와 최종 학습 행이 들어간다."""
+    history = search(train_feats, val_feats, c2v, cfg, n_classes, round_=1, log=log)
+    best = best_setting(history)
+    log(f"선택한 설정: C={best['C']}, γ 배수={best['gamma_mult']} (비교 val 판정 Macro-F1 {best['val_verdict_macro_f1']:.4f})")
+    clf, row = refit(train_feats, val_feats, c2v, cfg, best["C"], best["gamma_mult"], n_classes, round_=1, log=log)
+    return clf, history + [row]
+
+
+def load_previous(models_dir, experiments_dir, name: str = "latest.joblib"):
+    """Drive에 저장한 SVM 모델과, Git에 올린 가장 최근 실험 기록(record.json)의 SVM history를 불러온다.
+    다시 학습(약 2시간)하지 않고 이어서 개선 실험을 할 때 쓴다."""
+    import joblib
+    path = Path(models_dir) / name
+    if not path.exists():
+        raise FileNotFoundError(f"{path} 가 없습니다. SVM_RETRAIN = True로 처음부터 학습하세요.")
+    recs = []
+    for p in sorted(Path(experiments_dir).glob("*/record.json")):
+        m = json.loads(p.read_text(encoding="utf-8")).get("models", {})
+        if "svm" in m and m["svm"].get("history"):
+            recs.append((p, m["svm"]))
+    if not recs:
+        raise FileNotFoundError(f"{experiments_dir} 에 SVM 기록이 있는 record.json이 없습니다.")
+    p, m = recs[-1]
+    history = [dict(r, round=r.get("round", 1)) for r in m["history"]]
+    return joblib.load(path), history, m.get("config"), p
 
 
 def calibrate_and_report(clf, feats_fn, c2v, classes, cal_cfg, use_phone: bool = False, log=print):
