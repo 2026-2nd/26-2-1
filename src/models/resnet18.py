@@ -26,8 +26,15 @@
 - 휴대폰 세트의 분할 기준(기기×날짜 묶음, 25:50:25, 클래스당 300/500/300, seed 42)은 전처리
   (src/preprocess/make_split.py)에서 모델 실행 전에 고정됐다. 모델 결과를 보고 세트를 다시 고르지 않는다.
 
-주의: 2026-11-30 확인 결과 현재 휴대폰 crop은 EXIF 회전 사진의 위치가 틀려 있다.
-다시 자르기 전에는 use_phone=False(기본값)로 두고 B 세트만 쓴다.
+휴대폰 crop 버전 (2026-12-01)
+- 예전 휴대폰 crop은 EXIF 회전을 하지 않아 대부분 바닥·벽이 잘려 있었다. preprocess 브랜치(e2bd44f)에서
+  "회전 정보가 있으면 항상 돌린 뒤 자른다"로 고치고 휴대폰 세트 3개를 다시 잘랐다. 그래서 use_phone 기본값은 True다.
+- 예전 버전을 실수로 쓰지 않도록 두 겹으로 막는다.
+  1) load_manifest: 휴대폰 세트의 orient 열에서 EXIF 회전(exif2~8) 비율이 PHONE_EXIF_MIN 미만이면 멈춘다
+     (새 버전 97~99%, 예전 버전 거의 0%).
+  2) verify_zip_crops: zip 안 사진의 dHash를 표의 dhash와 대조한다. 표는 새것인데 zip만 예전 것인 경우를 잡는다
+     (실측 해밍 거리: 새 zip 중앙값 0·최대 3, 예전 zip 중앙값 32).
+- 실내형분류기(train/val/test)·선별장 세트는 이 수정의 영향을 받지 않았다(행·이미지 동일).
 """
 from __future__ import annotations
 
@@ -49,6 +56,8 @@ RECYCLE, GENERAL, SEPARATE = 0, 1, 2
 BATTERY = "별도배출-건전지"
 MAIN_SPLITS = ("train", "val", "test")
 PHONE_SPLITS = ("phone_tune", "phone_final", "phone_train")
+PHONE_EXIF_MIN = 0.90      # 휴대폰 세트에서 EXIF 회전 처리된 행의 최소 비율 (새 crop 97~99%, 예전 버그 crop ≈ 0%)
+DHASH_MAX_MEDIAN = 4       # zip 사진 dHash와 표 dhash의 해밍 거리 중앙값 상한 (실측: 새 zip 0, 예전 zip 32)
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
 
@@ -70,7 +79,7 @@ class Config:
     amp: bool = True                   # 학습에만 사용. 평가는 항상 FP32
     crop_scale: tuple = (0.85, 1.0)    # RandomResizedCrop 면적 범위. crop이 이미 빡빡해(여백 10%) 많이 자르지 않는다
     blur_p: float = 0.2                # 흐림 증강 확률 (휴대폰 사진의 초점·흔들림 대비). 0이면 끔
-    use_phone: bool = False            # 휴대폰 세트 사용 (crop을 다시 만든 뒤 True)
+    use_phone: bool = True             # 휴대폰 세트 사용 (2026-12-01 EXIF 수정 crop 기준. B만 빨리 볼 때 False)
     mix_phone_train: bool = False      # phone_train을 train에 더함 (도메인 적응 실험용, use_phone 필요)
     max_per_class: int | None = None   # 빠른 확인용으로 split·클래스마다 최대 개수 (None=전부)
     target_misguide: float = 0.05      # τ 선택 기준(잠정): 자동 안내 중 일반쓰레기→재활용 비율 상한. 팀 결정 필요
@@ -115,14 +124,25 @@ def class_to_verdict(classes: list[str]) -> np.ndarray:
     return np.array([VERDICTS.index(c.split("-")[0]) for c in classes], dtype=int)
 
 
-def load_manifest(crops_dir, splits=MAIN_SPLITS, classes: list[str] | None = None) -> pd.DataFrame:
-    """crops_final.csv.gz에서 쓸 행만 고른다 (오류·중복 제거 행 제외)."""
-    df = pd.read_csv(Path(crops_dir) / "crops_final.csv.gz", keep_default_na=False,
-                     dtype={"dhash": str, "path": str, "error": str})
+def load_manifest(crops_dir, splits=MAIN_SPLITS, classes: list[str] | None = None,
+                  manifest_path=None) -> pd.DataFrame:
+    """crops_final.csv.gz에서 쓸 행만 고른다 (오류·중복 제거 행 제외).
+    manifest_path를 주면 그 파일(예: 로컬에 복사해 해시를 잰 사본)을 읽는다.
+    휴대폰 세트를 읽을 때는 EXIF 회전 수정 이후의 crop인지 orient 열로 확인한다."""
+    splits = tuple(splits)
+    path = Path(manifest_path) if manifest_path else Path(crops_dir) / "crops_final.csv.gz"
+    df = pd.read_csv(path, keep_default_na=False, low_memory=False,
+                     dtype={"dhash": str, "path": str, "error": str, "orient": str})
     df = df[df["split"].isin(splits)]
     df = df[(df["error"] == "") & (df["path"] != "")]
     if "dup_removed" in df.columns:
         df = df[~df["dup_removed"].astype(str).str.lower().eq("true")]
+    missing = [s for s in splits if not (df["split"] == s).any()]
+    if missing:
+        raise ValueError(f"crops_final.csv.gz에 쓸 수 있는 행이 없는 split: {missing}")
+    if not df["object_id"].is_unique:
+        raise ValueError("crops_final.csv.gz에 같은 object_id가 여러 번 있습니다. 전처리 결과를 확인하세요.")
+    check_phone_orient(df)
     df = df.copy()
     df["class_id"] = df["class_id"].astype(int)
     if classes is not None:   # 표의 class17과 설정 파일의 클래스 순서가 같은지 확인
@@ -130,6 +150,26 @@ def load_manifest(crops_dir, splits=MAIN_SPLITS, classes: list[str] | None = Non
         if len(bad):
             raise ValueError(f"class_id와 class17이 설정 파일 순서와 다른 행 {len(bad)}개")
     return df.sort_values(["split", "class_id", "object_id"], kind="mergesort").reset_index(drop=True)
+
+
+def check_phone_orient(df: pd.DataFrame, min_ratio: float = PHONE_EXIF_MIN) -> dict:
+    """휴대폰 세트가 EXIF 회전 수정(2026-12-01) 이후 crop인지 확인하고 split별 orient 분포를 돌려준다.
+    새 crop.py는 회전한 사진을 'exif<번호>'(+'_size_mismatch')로 적는다. 예전 버그 crop은 거의 전부 'as_is'다."""
+    phone = [s for s in PHONE_SPLITS if (df["split"] == s).any()]
+    if not phone:
+        return {}
+    if "orient" not in df.columns:
+        raise ValueError("crops_final.csv.gz에 orient 열이 없어 휴대폰 crop의 EXIF 회전 수정 여부를 확인할 수 없습니다.")
+    counts = {}
+    for s in phone:
+        ori = df.loc[df["split"] == s, "orient"].astype(str)
+        ratio = float(ori.str.fullmatch(r"exif[2-8](_size_mismatch)?").mean())
+        counts[s] = {k: int(v) for k, v in ori.value_counts().items()}
+        if ratio < min_ratio:
+            raise ValueError(f"[{s}] EXIF 회전 처리 비율 {ratio:.1%} < {min_ratio:.0%} (분포 {counts[s]}). "
+                             "EXIF 버그가 있던 예전 crop(old_exif_bug/ 등)일 수 있습니다. "
+                             "preprocess 브랜치의 수정된 crop.py로 만든 crops_final.csv.gz인지 확인하세요.")
+    return counts
 
 
 def subsample(df: pd.DataFrame, max_per_class: int | None, seed: int) -> pd.DataFrame:
@@ -187,13 +227,69 @@ def transforms(train: bool, crop_scale=(0.85, 1.0), blur_p: float = 0.2):
 
 
 def local_copy(src, work_dir) -> Path:
-    """Drive의 zip을 로컬 디스크로 복사한다(무작위 읽기가 훨씬 빠름). 크기가 같으면 다시 복사하지 않는다."""
+    """Drive 파일을 로컬 디스크로 복사한다(무작위 읽기가 훨씬 빠름).
+    원본의 크기·수정 시각을 옆 파일(.stamp)에 적어 두고, 둘 중 하나라도 바뀌면 다시 복사한다
+    (크기만 비교하면 예전 crop zip이 남아 있을 때 못 알아챌 수 있다). 임시 파일로 복사한 뒤 바꿔 끼워
+    중간에 끊겨도 반쪽 파일이 남지 않는다."""
     import shutil
     src, dst = Path(src), Path(work_dir) / Path(src).name
+    stamp = dst.with_name(dst.name + ".stamp")
+    st = src.stat()
+    sig = f"{st.st_size}:{st.st_mtime_ns}"
     dst.parent.mkdir(parents=True, exist_ok=True)
-    if not dst.exists() or dst.stat().st_size != src.stat().st_size:
-        shutil.copy(src, dst)
+    fresh = dst.exists() and dst.stat().st_size == st.st_size and stamp.exists() \
+        and stamp.read_text(encoding="utf-8") == sig
+    if not fresh:
+        tmp = dst.with_name(dst.name + ".tmp")
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, dst)
+        stamp.write_text(sig, encoding="utf-8")
     return dst
+
+
+def _dhash_bits(img, size: int = 8) -> int:
+    """src/preprocess/crop.py의 dhash()와 같은 계산 (64비트 dHash를 정수로)."""
+    from PIL import Image
+    g = np.asarray(img.convert("L").resize((size + 1, size), Image.BILINEAR), dtype=np.int16)
+    bits = 0
+    for b in (g[:, :-1] > g[:, 1:]).ravel():
+        bits = (bits << 1) | int(b)
+    return bits
+
+
+def verify_zip_crops(df: pd.DataFrame, zip_dir, splits=None, n_sample: int = 25,
+                     max_median: int = DHASH_MAX_MEDIAN, seed: int = 0) -> dict:
+    """표(crops_final.csv.gz)와 실제 <split>.zip이 같은 버전인지 확인한다.
+    1) 표의 path가 zip에 모두 있는지, 2) split마다 표본 사진의 dHash가 표의 dhash와 가까운지(해밍 거리 중앙값).
+    표는 새것인데 zip만 예전 것(EXIF 버그 crop, 오래된 로컬 사본)인 경우를 잡는다. split별 요약을 돌려준다."""
+    from PIL import Image
+    out = {}
+    for s in tuple(splits or sorted(df["split"].unique())):
+        rows = df[df["split"] == s]
+        if rows.empty:
+            continue
+        with zipfile.ZipFile(Path(zip_dir) / f"{s}.zip") as zf:
+            names = set(zf.namelist())
+            miss = rows.loc[~rows["path"].isin(names), "path"]
+            if len(miss):
+                raise ValueError(f"[{s}] 표에 있는 사진 {len(miss)}개가 {s}.zip에 없습니다 (예: {miss.iloc[0]}). "
+                                 "표와 zip의 버전이 다릅니다.")
+            pool = rows[rows["dhash"].astype(str).str.fullmatch(r"[0-9a-fA-F]{16}")]
+            if "orient" in pool.columns and s in PHONE_SPLITS:   # 회전한 사진을 우선 본다 (버그와 직접 관련)
+                rot = pool[pool["orient"].astype(str).str.startswith("exif")]
+                pool = rot if len(rot) >= n_sample else pool
+            sample = pool.sample(n=min(n_sample, len(pool)), random_state=seed)
+            dist = [bin(_dhash_bits(Image.open(io.BytesIO(zf.read(p)))) ^ int(h, 16)).count("1")
+                    for p, h in zip(sample["path"], sample["dhash"])]
+        if not dist:
+            raise ValueError(f"[{s}] dhash가 있는 행이 없어 zip과 표의 버전을 대조할 수 없습니다.")
+        med = float(np.median(dist))
+        out[s] = {"n_rows": int(len(rows)), "n_checked": len(dist), "hamming_median": med,
+                  "hamming_max": int(max(dist))}
+        if med > max_median:
+            raise ValueError(f"[{s}] zip 사진과 표의 dhash가 맞지 않습니다 (해밍 거리 중앙값 {med} > {max_median}). "
+                             "오래된 zip(예전 EXIF 버그 crop 또는 로컬 사본)인지 확인하세요.")
+    return out
 
 
 def _seed_worker(worker_id: int) -> None:
