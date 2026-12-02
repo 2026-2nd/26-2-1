@@ -95,6 +95,7 @@ class Config:
     max_per_class: int | None = None   # 빠른 확인용으로 split·클래스마다 최대 개수 (None=전부)
     target_misguide: float = 0.05      # τ 선택 기준(잠정): 자동 안내 중 일반쓰레기→재활용 비율 상한. 팀 결정 필요
     min_gen_auto: int = 30             # τ 선택 시 자동 안내된 실제 일반쓰레기가 최소 이만큼은 있어야 함 (소표본 우연 방지)
+    tau_recycle: float | None = 0.7    # '재활용' 판정은 판정 확률이 max(τ, 이 값) 이상일 때만 자동 안내 (2026-12-02 팀 합의 r=0.7). None이면 예전 대칭 규칙
     tau_grid: tuple = tuple(np.round(np.arange(0.30, 0.951, 0.01), 2))
     extra: dict = field(default_factory=dict)
 
@@ -653,7 +654,7 @@ def fit_verdict_temperature(logits: np.ndarray, y: np.ndarray, c2v: np.ndarray, 
 def abstain_curve(logits, y, c2v, T: float, taus, T_verdict: float = 1.0,
                   tau_recycle: float | None = None) -> pd.DataFrame:
     """τ마다: 판정 최고 확률 ≥ τ인 것만 자동 안내했을 때의 비율·정확도·오안내율과 분모.
-    tau_recycle을 주면 비대칭 규칙(분석용, 기본은 대칭): taus는 일반쓰레기·별도배출 기준이고,
+    tau_recycle을 주면 비대칭 규칙(calibrate·report는 Config.tau_recycle을 넘긴다. 기본 0.7 = 2026-12-02 팀 합의): taus는 일반쓰레기·별도배출 기준이고,
     '재활용' 판정은 max(τ, tau_recycle) 이상일 때만 안내한다 (재활용 기준이 항상 같거나 더 엄격).
     오안내율 지표는 '재활용'을 덜 말할수록 좋아지므로 recycle_coverage·recycle_fdr를 함께 본다."""
     _, pv = verdict_probs_calibrated(logits, c2v, T, T_verdict)
@@ -709,23 +710,26 @@ def calibrate(pred: dict, c2v: np.ndarray, cfg: Config, T_class: float | None = 
     반환의 "T"는 1단계 온도(예전 기록과 같은 키), "T_verdict"는 이 데이터로 맞춘 2단계 판정 온도."""
     T = fit_temperature(pred["logits"], pred["y"]) if T_class is None else float(T_class)
     Tv = fit_verdict_temperature(pred["logits"], pred["y"], c2v, T)
-    curve = abstain_curve(pred["logits"], pred["y"], c2v, T, cfg.tau_grid, T_verdict=Tv)
+    curve = abstain_curve(pred["logits"], pred["y"], c2v, T, cfg.tau_grid, T_verdict=Tv, tau_recycle=cfg.tau_recycle)
     return {"method": "two_stage_v1", "T": T, "T_class_from": "this_set" if T_class is None else "given",
-            "T_verdict": Tv, "curve": curve, "tau": choose_tau(curve, cfg.target_misguide, cfg.min_gen_auto)}
+            "T_verdict": Tv, "tau_recycle": cfg.tau_recycle,
+            "curve": curve, "tau": choose_tau(curve, cfg.target_misguide, cfg.min_gen_auto)}
 
 
 def report(pred: dict, c2v: np.ndarray, classes: list[str], cal: dict) -> dict:
     """한 평가 세트의 보정 전·후 지표, 선택한 τ에서의 자동 안내 성능, 품목별 오염 판별.
     cal에 T_verdict가 없으면(예전 형식) 1로 본다."""
     T, Tv, tau = cal["T"], cal.get("T_verdict", 1.0), cal["tau"].get("tau")
+    tau_rec = cal.get("tau_recycle")              # 예전 형식(키 없음)이면 None = 대칭 규칙
     at_tau = None
     if tau is not None:
-        at_tau = public(abstain_curve(pred["logits"], pred["y"], c2v, T, [tau], T_verdict=Tv).to_dict("records")[0])
+        at_tau = public(abstain_curve(pred["logits"], pred["y"], c2v, T, [tau], T_verdict=Tv,
+                                     tau_recycle=tau_rec).to_dict("records")[0])
     return {
         "raw": public(evaluate(pred["logits"], pred["y"], c2v, classes=classes)),
         "calibrated": public(evaluate(pred["logits"], pred["y"], c2v, T, classes=classes, T_verdict=Tv)),
         "at_tau": at_tau, "T": T, "T_verdict": Tv, "calibration_method": cal.get("method", "class_T_v0"),
-        "T_class_from": cal.get("T_class_from"), "tau": tau,
+        "T_class_from": cal.get("T_class_from"), "tau": tau, "tau_recycle": tau_rec,
         "per_item": [public(r) for r in per_item_contamination(pred["logits"], pred["y"], c2v, classes, T).to_dict("records")],
     }
 
