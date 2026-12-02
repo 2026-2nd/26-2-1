@@ -240,11 +240,11 @@ def calibrate_and_report(clf, feats_fn, c2v, classes, cal_cfg, use_phone: bool =
     tune = {"val": rn.report(pred["val"], c2v, classes, cal["B"])}
     if use_phone:
         pred["phone_tune"] = predict(clf, feats_fn("phone_tune"), n)
-        cal["phone"] = rn.calibrate(pred["phone_tune"], c2v, cal_cfg)
+        cal["phone"] = rn.calibrate(pred["phone_tune"], c2v, cal_cfg, T_class=cal["B"]["T"])  # 2단계 보정: 17개 클래스 T는 B 값
         tune["phone_tune"] = rn.report(pred["phone_tune"], c2v, classes, cal["phone"])
         tune["phone_tune_with_B_cal"] = rn.report(pred["phone_tune"], c2v, classes, cal["B"])
     for name, c in cal.items():
-        log(f"[{name}] T = {c['T']:.3f}, τ = {c['tau']}")
+        log(f"[{name}] T = {c['T']:.3f}, 판정 온도 T_v = {c['T_verdict']:.3f}, τ = {c['tau']}")
         if not c["tau"].get("met_target"):
             log(f"  ⚠️ [{name}] 목표 오안내율을 만족하는 τ가 없습니다. 위 τ는 대안입니다.")
     return pred, cal, tune
