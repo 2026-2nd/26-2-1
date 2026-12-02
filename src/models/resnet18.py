@@ -35,6 +35,17 @@
   2) verify_zip_crops: zip 안 사진의 dHash를 표의 dhash와 대조한다. 표는 새것인데 zip만 예전 것인 경우를 잡는다
      (실측 해밍 거리: 새 zip 중앙값 0·최대 3, 예전 zip 중앙값 32).
 - 실내형분류기(train/val/test)·선별장 세트는 이 수정의 영향을 받지 않았다(행·이미지 동일).
+
+보정 방식 — 2단계 보정 two_stage_v1 (2026-12-02 팀 합의)
+- 문제: 17개 클래스 로짓 하나의 온도 T를 phone_tune으로 맞추면(T≈2.3) 확률이 평평해지고, 판정별 합이
+  클래스 개수 비율(재활용 8 : 일반 7 : 별도배출 2)로 끌려가 별도배출 판정이 사라진다(ResNet18 특징+SVM:
+  폰 판정 Macro-F1 0.639→0.403, 별도배출 재현율 0.71→0.02). 보정이 확신도만이 아니라 답까지 바꾼 것.
+- 해결(calibrate의 T_class 인자):
+  1단계 T_class — 17개 클래스 온도. 같은 환경(B val)에서만 맞춘다. 휴대폰용 보정도 B의 값을 그대로 쓴다.
+  2단계 T_verdict — 판정 3개의 확률(합)에 거는 온도. 조정 세트(val 또는 phone_tune)의 판정 NLL로 맞춘다.
+  판정을 합친 *뒤에* 거는 온도라 판정(답)은 1단계 결과와 같고, 보류(τ)에 쓰는 판정 확신도만 그 환경에 맞춰진다.
+- calibrate(pred, c2v, cfg)처럼 T_class 없이 부르면 1단계를 그 데이터로 맞춘다(예전 동작 + 2단계).
+  휴대폰용은 calibrate(pred["phone_tune"], c2v, cfg, T_class=cal["B"]["T"])로 불러야 위 문제가 사라진다.
 """
 from __future__ import annotations
 
@@ -487,6 +498,46 @@ def verdict_probs(p17: np.ndarray, c2v: np.ndarray) -> np.ndarray:
     return np.clip(out, 0.0, 1.0)
 
 
+def _check_temperature(**temps) -> None:
+    for name, t in temps.items():
+        if not (math.isfinite(t) and t > 0):
+            raise ValueError(f"온도 {name}는 0보다 큰 유한한 값이어야 합니다: {t}")
+
+
+def verdict_log_probs(logits: np.ndarray, c2v: np.ndarray, T: float = 1.0) -> np.ndarray:
+    """판정별 로그 확률 log Σ_{c∈판정} softmax(logits/T)_c 를 logsumexp로 정확히 계산한다 (확률을 잘라내지 않음)."""
+    _check_temperature(T=T)
+    lp = log_softmax(logits, T)
+    out = np.empty((len(lp), len(VERDICTS)))
+    for v in range(len(VERDICTS)):
+        s = lp[:, c2v == v]
+        m = s.max(axis=1, keepdims=True)
+        out[:, v] = (m + np.log(np.exp(s - m).sum(axis=1, keepdims=True)))[:, 0]
+    return out
+
+
+def verdict_probs_calibrated(logits: np.ndarray, c2v: np.ndarray, T: float = 1.0,
+                             T_verdict: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    """2단계 보정 확률: (17개 클래스 softmax(logits/T), 판정 softmax(log(판정 합)/T_verdict)).
+    T_verdict는 판정을 합친 뒤에 걸므로 판정 argmax를 바꾸지 않는다. T_verdict=1이면 예전 verdict_probs와 같다."""
+    _check_temperature(T=T, T_verdict=T_verdict)
+    p17 = softmax(logits, T)
+    if T_verdict == 1.0:
+        return p17, verdict_probs(p17, c2v)
+    return p17, softmax(verdict_log_probs(logits, c2v, T), T_verdict)
+
+
+def ece_one_vs_rest(probs: np.ndarray, y: np.ndarray, k: int, bins: int = 15) -> float:
+    """판정 k 하나의 보정 오차: k 확률 구간별 |실제 k 비율 − 평균 k 확률|의 가중 평균.
+    top-1 ECE는 그 판정을 거의 예측하지 않으면 그 판정의 보정 오차를 보지 못한다 (예: 별도배출)."""
+    if len(y) == 0 or not np.isfinite(probs).all():
+        return float("nan")
+    p = np.clip(probs[:, k], 0.0, 1.0)
+    b = np.minimum((p * bins).astype(int), bins - 1)
+    return float(sum((b == j).mean() * abs((y[b == j] == k).mean() - p[b == j].mean())
+                     for j in range(bins) if (b == j).any()))
+
+
 def ece(probs: np.ndarray, y: np.ndarray, bins: int = 15) -> float:
     """기대 보정 오차: 최고 확률 구간별 |정답률 − 평균 확률|의 가중 평균. 첫 구간은 0을 포함한다."""
     if len(y) == 0 or not np.isfinite(probs).all():
@@ -508,15 +559,15 @@ def _rate(mask_num, mask_den) -> float:
 
 
 def evaluate(logits: np.ndarray, y: np.ndarray, c2v: np.ndarray, T: float = 1.0,
-             classes: list[str] | None = None) -> dict:
-    """17개 클래스와 3개 판정의 지표.
+             classes: list[str] | None = None, T_verdict: float = 1.0) -> dict:
+    """17개 클래스와 3개 판정의 지표. T = 17개 클래스 온도, T_verdict = 판정 온도(2단계 보정).
     general_to_recycle = 실제 일반쓰레기 중 '재활용'으로 판정한 비율 (별도배출로 틀린 것은 포함하지 않음).
     battery_recall = '별도배출-건전지' 정답 중 '건전지'로 예측한 비율 (전용 수거함 안내가 맞는지, classes를 줄 때만)
-    battery_separate_recall = 같은 정답 중 판정이 '별도배출'인 비율 (재활용품과 섞이지 않는지)."""
+    battery_separate_recall = 같은 정답 중 판정이 '별도배출'인 비율 (재활용품과 섞이지 않는지).
+    verdict_nll = 판정 3개의 NLL, ece_separate = 별도배출 확률의 보정 오차(top-1 ECE가 못 보는 부분)."""
     from sklearn.metrics import accuracy_score, f1_score
     n_cls = logits.shape[1]
-    p17 = softmax(logits, T)
-    pv = verdict_probs(p17, c2v)
+    p17, pv = verdict_probs_calibrated(logits, c2v, T, T_verdict)
     yv, pred_v, pred_c = c2v[y], pv.argmax(1), p17.argmax(1)
     vf1 = float(f1_score(yv, pred_v, labels=[0, 1, 2], average="macro", zero_division=0))
     loss = nll(logits, y, T)
@@ -531,6 +582,8 @@ def evaluate(logits: np.ndarray, y: np.ndarray, c2v: np.ndarray, T: float = 1.0,
         "nll": round(loss, 4),
         "ece_class": round(ece(p17, y), 4),
         "ece_verdict": round(ece(pv, yv), 4),
+        "verdict_nll": round(nll(verdict_log_probs(logits, c2v, T), yv, T_verdict), 4),   # 판정 온도 적합과 같은 식
+        "ece_separate": round(ece_one_vs_rest(pv, yv, SEPARATE), 4),
         "_verdict_macro_f1_raw": vf1, "_nll_raw": loss,   # 체크포인트 비교용 (반올림 전)
     }
     if classes is not None and BATTERY in classes:
@@ -592,14 +645,24 @@ def fit_temperature(logits: np.ndarray, y: np.ndarray) -> float:
     return float(math.exp((lo + hi) / 2))
 
 
-def abstain_curve(logits, y, c2v, T: float, taus) -> pd.DataFrame:
-    """τ마다: 판정 최고 확률 ≥ τ인 것만 자동 안내했을 때의 비율·정확도·오안내율과 분모."""
-    pv = verdict_probs(softmax(logits, T), c2v)
+def fit_verdict_temperature(logits: np.ndarray, y: np.ndarray, c2v: np.ndarray, T: float = 1.0) -> float:
+    """2단계 보정의 판정 온도: 17개 클래스를 T로 보정해 판정별로 합친 확률의 로그에 대해 판정 NLL이 최소인 온도."""
+    return fit_temperature(verdict_log_probs(logits, c2v, T), c2v[y])
+
+
+def abstain_curve(logits, y, c2v, T: float, taus, T_verdict: float = 1.0,
+                  tau_recycle: float | None = None) -> pd.DataFrame:
+    """τ마다: 판정 최고 확률 ≥ τ인 것만 자동 안내했을 때의 비율·정확도·오안내율과 분모.
+    tau_recycle을 주면 비대칭 규칙(분석용, 기본은 대칭): taus는 일반쓰레기·별도배출 기준이고,
+    '재활용' 판정은 max(τ, tau_recycle) 이상일 때만 안내한다 (재활용 기준이 항상 같거나 더 엄격).
+    오안내율 지표는 '재활용'을 덜 말할수록 좋아지므로 recycle_coverage·recycle_fdr를 함께 본다."""
+    _, pv = verdict_probs_calibrated(logits, c2v, T, T_verdict)
     yv, conf, pred = c2v[y], pv.max(1), pv.argmax(1)
     gen = yv == GENERAL
     rows = []
     for t in sorted(float(t) for t in taus):
-        acc = conf >= t
+        acc = conf >= t if tau_recycle is None else np.where(pred == RECYCLE, conf >= max(t, tau_recycle), conf >= t)
+        rec_auto = acc & (pred == RECYCLE)
         rows.append({
             "tau": t, "n_auto": int(acc.sum()), "n_gen_auto": int((acc & gen).sum()),
             "coverage": round(float(acc.mean()), 4) if len(y) else None,
@@ -608,9 +671,16 @@ def abstain_curve(logits, y, c2v, T: float, taus) -> pd.DataFrame:
             "auto_general_to_recycle": round(float((pred[acc & gen] == RECYCLE).mean()), 4) if (acc & gen).any() else None,
             # 실제 일반쓰레기 전체 대비 '재활용'으로 자동 안내된 비율 (보류는 오안내가 아님)
             "general_to_recycle_all": round(float(((pred == RECYCLE) & acc & gen).sum() / gen.sum()), 4) if gen.any() else None,
+            # 실제 재활용품 중 '재활용'으로 자동 안내된 비율 (재활용 안내를 아예 안 해서 오안내율을 낮추는지 확인)
+            "recycle_coverage": round(float((rec_auto & (yv == RECYCLE)).sum() / (yv == RECYCLE).sum()), 4) if (yv == RECYCLE).any() else None,
+            # '재활용'으로 자동 안내한 것 중 실제 일반쓰레기 비율 (사용자가 체감하는 재활용 오안내)
+            "recycle_fdr": round(float((rec_auto & gen).sum() / rec_auto.sum()), 4) if rec_auto.any() else None,
+            # 실제 별도배출 중 '별도배출'로 자동 안내된 비율 (recycle_coverage와 같은 정의)
+            "separate_coverage": round(float((acc & (pred == SEPARATE) & (yv == SEPARATE)).sum() / (yv == SEPARATE).sum()), 4) if (yv == SEPARATE).any() else None,
         })
     return pd.DataFrame(rows, columns=["tau", "n_auto", "n_gen_auto", "coverage", "auto_acc",
-                                       "auto_general_to_recycle", "general_to_recycle_all"])
+                                       "auto_general_to_recycle", "general_to_recycle_all",
+                                       "recycle_coverage", "recycle_fdr", "separate_coverage"])
 
 
 def choose_tau(curve: pd.DataFrame, target: float, min_gen_auto: int = 30) -> dict:
@@ -632,23 +702,30 @@ def choose_tau(curve: pd.DataFrame, target: float, min_gen_auto: int = 30) -> di
             "met_target": met}
 
 
-def calibrate(pred: dict, c2v: np.ndarray, cfg: Config) -> dict:
-    """조정용 예측(val 또는 phone_tune)으로 온도 T와 보류 기준 τ를 정한다."""
-    T = fit_temperature(pred["logits"], pred["y"])
-    curve = abstain_curve(pred["logits"], pred["y"], c2v, T, cfg.tau_grid)
-    return {"T": T, "curve": curve, "tau": choose_tau(curve, cfg.target_misguide, cfg.min_gen_auto)}
+def calibrate(pred: dict, c2v: np.ndarray, cfg: Config, T_class: float | None = None) -> dict:
+    """조정용 예측(val 또는 phone_tune)으로 2단계 보정값(T, T_verdict)과 보류 기준 τ를 정한다.
+    T_class: 1단계 17개 클래스 온도. None이면 이 데이터로 맞춘다(B val용).
+             휴대폰용은 B에서 맞춘 값(cal["B"]["T"])을 넘긴다 — phone_tune으로 맞추면 판정이 클래스 개수 쪽으로 쏠린다.
+    반환의 "T"는 1단계 온도(예전 기록과 같은 키), "T_verdict"는 이 데이터로 맞춘 2단계 판정 온도."""
+    T = fit_temperature(pred["logits"], pred["y"]) if T_class is None else float(T_class)
+    Tv = fit_verdict_temperature(pred["logits"], pred["y"], c2v, T)
+    curve = abstain_curve(pred["logits"], pred["y"], c2v, T, cfg.tau_grid, T_verdict=Tv)
+    return {"method": "two_stage_v1", "T": T, "T_class_from": "this_set" if T_class is None else "given",
+            "T_verdict": Tv, "curve": curve, "tau": choose_tau(curve, cfg.target_misguide, cfg.min_gen_auto)}
 
 
 def report(pred: dict, c2v: np.ndarray, classes: list[str], cal: dict) -> dict:
-    """한 평가 세트의 보정 전·후 지표, 선택한 τ에서의 자동 안내 성능, 품목별 오염 판별."""
-    T, tau = cal["T"], cal["tau"].get("tau")
+    """한 평가 세트의 보정 전·후 지표, 선택한 τ에서의 자동 안내 성능, 품목별 오염 판별.
+    cal에 T_verdict가 없으면(예전 형식) 1로 본다."""
+    T, Tv, tau = cal["T"], cal.get("T_verdict", 1.0), cal["tau"].get("tau")
     at_tau = None
     if tau is not None:
-        at_tau = public(abstain_curve(pred["logits"], pred["y"], c2v, T, [tau]).to_dict("records")[0])
+        at_tau = public(abstain_curve(pred["logits"], pred["y"], c2v, T, [tau], T_verdict=Tv).to_dict("records")[0])
     return {
         "raw": public(evaluate(pred["logits"], pred["y"], c2v, classes=classes)),
-        "calibrated": public(evaluate(pred["logits"], pred["y"], c2v, T, classes=classes)),
-        "at_tau": at_tau, "T": T, "tau": tau,
+        "calibrated": public(evaluate(pred["logits"], pred["y"], c2v, T, classes=classes, T_verdict=Tv)),
+        "at_tau": at_tau, "T": T, "T_verdict": Tv, "calibration_method": cal.get("method", "class_T_v0"),
+        "T_class_from": cal.get("T_class_from"), "tau": tau,
         "per_item": [public(r) for r in per_item_contamination(pred["logits"], pred["y"], c2v, classes, T).to_dict("records")],
     }
 
@@ -663,9 +740,9 @@ def domain_gap(in_domain: dict, phone: dict, keys=GAP_KEYS) -> dict:
 
 
 # ───────────────────────── 저장 ─────────────────────────
-def predictions_frame(pred: dict, classes: list[str], T: float) -> pd.DataFrame:
-    p = softmax(pred["logits"], T)
-    pv = verdict_probs(p, class_to_verdict(classes))
+def predictions_frame(pred: dict, classes: list[str], T: float, T_verdict: float = 1.0) -> pd.DataFrame:
+    """p_<클래스> = 1단계(T) 보정 확률 (T·log(p)로 로짓 복원 가능), pv_<판정> = 2단계(T, T_verdict) 판정 확률."""
+    p, pv = verdict_probs_calibrated(pred["logits"], class_to_verdict(classes), T, T_verdict)
     df = pd.DataFrame(p, columns=[f"p_{c}" for c in classes])
     df.insert(0, "object_id", pred["object_id"])
     df.insert(1, "y", [classes[i] for i in pred["y"]])
