@@ -93,5 +93,41 @@ class GuidanceTest(unittest.TestCase):
             self.assertEqual(rep["guidance"]["at_tau"]["tau_recycle"], cal["tau_recycle"])
 
 
+class RecycleRuleTest(unittest.TestCase):
+    def setUp(self):
+        from src.models import resnet18 as rn
+        self.rn = rn
+        rng = np.random.default_rng(1)
+        self.y = rng.integers(0, 17, 1500)
+        self.logits = rng.normal(size=(1500, 17))
+        self.logits[np.arange(1500), self.y] += 2.5
+        self.c2v = rn.class_to_verdict(CLASSES)
+
+    def test_auto_picks_smallest_r_meeting_target(self):
+        rn = self.rn
+        cal = rn.calibrate({"logits": self.logits, "y": self.y}, self.c2v, rn.Config(target_misguide=0.05))
+        self.assertEqual(cal["decision_rule"], "guidance_v1")
+        self.assertEqual(cal["tau"]["tau"], 0.0)
+        r = cal["tau_recycle"]
+        curve = rn.recycle_curve({"logits": self.logits, "y": self.y}, self.c2v, cal["T"], cal["T_verdict"],
+                                 rn.Config().recycle_grid)
+        if cal["tau"]["met_target"]:
+            self.assertLessEqual(cal["recycle_choice"]["severe_misguide"], 0.05)
+            smaller = curve[curve["tau_recycle"] < r]
+            self.assertTrue((smaller["severe_misguide"] > 0.05).all())
+        # 기준을 올리면 재활용 안내가 줄거나 같다
+        self.assertTrue((np.diff(curve["recycle_coverage"].to_numpy()) <= 1e-12).all())
+        rep = rn.report({"logits": self.logits, "y": self.y}, self.c2v, CLASSES, cal)
+        self.assertEqual(rep["guidance"]["at_tau"]["tau_recycle"], r)
+        self.assertEqual(rep["guidance"]["at_tau"]["severe_misguide"], cal["recycle_choice"]["severe_misguide"])
+
+    def test_fixed_and_invalid(self):
+        rn = self.rn
+        cal = rn.calibrate({"logits": self.logits, "y": self.y}, self.c2v, rn.Config(tau_recycle=0.8))
+        self.assertEqual((cal["decision_rule"], cal["tau_recycle"]), ("fixed_tau_recycle", 0.8))
+        with self.assertRaises(ValueError):
+            rn.calibrate({"logits": self.logits, "y": self.y}, self.c2v, rn.Config(tau_recycle="0.8"))
+
+
 if __name__ == "__main__":
     unittest.main()
