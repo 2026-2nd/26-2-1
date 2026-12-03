@@ -31,6 +31,7 @@
 - 분할 비율, 기준, seed, 원본 버전과 행 ID를 기록한다. 같은 seed라도 입력 행 순서가 바뀌면 분할이 달라질 수 있으므로 ID 또는 재생성 가능한 분할 정의를 함께 보존한다.
 - 결측 대체·스케일링·인코딩·피처 선택·리샘플링은 train에서만 학습한다. 교차 검증 때도 각 fold의 train에서 수행한다. 학습된 처리는 validation/test에 적용만 한다.
 - 모델·피처·임계값·하이퍼파라미터 선택은 validation 또는 train 내부 CV로 한다. test 결과를 보면서 반복 조정하지 않는다.
+- 이 프로젝트의 세트별 역할(val은 모델 설정·1단계 온도, phone_tune은 판정 온도·보류 기준·재활용 기준, test·phone_final은 최종 평가 한 번)과 보정·안내·오안내 지표 정의는 [공통 기준 5장](CONTRACTS.md#5-판정보정안내-기준-2026-12-확정)을 따른다.
 
 scikit-learn을 사용한다면 [Pipeline 및 데이터 누수 안내](https://scikit-learn.org/stable/common_pitfalls.html)를 따른다. 분할 자체의 그룹·시간 누수는 Pipeline만으로 해결되지 않으므로 별도로 확인한다.
 
