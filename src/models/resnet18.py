@@ -731,7 +731,23 @@ def report(pred: dict, c2v: np.ndarray, classes: list[str], cal: dict) -> dict:
         "at_tau": at_tau, "T": T, "T_verdict": Tv, "calibration_method": cal.get("method", "class_T_v0"),
         "T_class_from": cal.get("T_class_from"), "tau": tau, "tau_recycle": tau_rec,
         "per_item": [public(r) for r in per_item_contamination(pred["logits"], pred["y"], c2v, classes, T).to_dict("records")],
+        "guidance": guidance_report(pred, c2v, classes, T, Tv, tau, tau_rec),
     }
+
+
+GUIDANCE_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "guidance_v1.json"
+
+
+def guidance_report(pred: dict, c2v: np.ndarray, classes: list[str], T: float, T_verdict: float,
+                    tau: float | None, tau_recycle: float | None) -> dict:
+    """세 단계 안내 기준 지표 (src/common/guidance.py). all = 보류 없이 모두 안내, at_tau = 선택한 τ·재활용 기준 적용."""
+    from src.common import guidance as gd
+    cfg = gd.load_guidance(GUIDANCE_CONFIG)
+    p17, pv = verdict_probs_calibrated(pred["logits"], c2v, T, T_verdict)
+    out = {"all": gd.guidance_metrics(p17, pv, pred["y"], classes, cfg)}
+    if tau is not None:
+        out["at_tau"] = gd.guidance_metrics(p17, pv, pred["y"], classes, cfg, tau, tau_recycle)
+    return out
 
 
 GAP_KEYS = ("verdict_macro_f1", "class_macro_f1", "general_to_recycle", "battery_recall", "ece_verdict")

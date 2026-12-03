@@ -40,10 +40,10 @@
       main.ipynb                        # 모델 통합 노트북 (하나만). 모델마다 섹션 하나 ← 각 model/<모델명> 브랜치가 자기 섹션만 고침
       _template_model.ipynb             # (예전 템플릿. 새 모델 노트북은 만들지 않는다)
   src/
-    common/        # 모든 단계 공통 — paths.py(위치), colab.py(Drive·Git 연결), drive_sync.py(Drive code/ 사본)
+    common/        # 모든 단계 공통 — paths.py(위치), colab.py(Drive·Git 연결), drive_sync.py(Drive code/ 사본), guidance.py(세 단계 배출 안내·오안내 지표)
     preprocess/    # 전처리 코드 — <작업명>.py, aihub_download.py
     models/        # 모델 코드 — <모델명>.py (모델 하나 = 파일 하나). 통합 노트북에서 불러 쓴다
-  configs/         # 데이터·분할·모델 설정 (aihub_71385.json)
+  configs/         # 데이터·분할·모델 설정 (aihub_71385.json, labels_71385.json, guidance_v1.json = 안내 규칙표)
   reports/experiments/   # 실행별 기록 (필요할 때 생성, Git에 올림)
   tests/
   .github/pull_request_template.md
