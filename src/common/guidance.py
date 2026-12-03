@@ -16,7 +16,8 @@
 - state_gap: 실제 일반쓰레기(fixable 품목) 중 같은 품목의 '재활용'으로 안내한 비율 (문구로 보완되는 상태 차이)
 - general_to_recycle_all: 둘의 합 (예전 abstain_curve의 같은 이름 지표와 같은 정의)
 - recycle_coverage: 실제 재활용 중 '재활용'으로 안내한 비율
-- hold_rate, tier_accuracy(안내한 것 중 안내 단계가 정답 단계와 같은 비율)
+- hold_rate(전체 사진 중 보류), tier_accuracy(보류하지 않고 안내한 사진 중 안내 단계가 정답 단계와 같은 비율)
+- n_severe·n_state_gap·n_said_recycle: 위 비율의 분자 (반올림 전 비교용)
 
 이 모듈은 numpy만 쓴다. 확률은 2단계 보정 후 값을 넣는다 (resnet18.verdict_probs_calibrated).
 품목 분류가 맞았다는 결과를 물건의 상태까지 검증한 성능으로 보고하지 않는다 (docs/CONTRACTS.md).
@@ -64,7 +65,8 @@ def class_tiers(classes: list[str], cfg: dict) -> list[str]:
 def predict_guidance(p17: np.ndarray, pv: np.ndarray, classes: list[str], tau: float | None = None,
                      tau_recycle: float | None = None) -> tuple[np.ndarray, np.ndarray]:
     """판정 = pv 최고, 품목 = 그 판정에 속한 클래스 중 p17 최고. 반환: (예측 클래스 번호, 안내함 여부).
-    tau가 None이면 모두 안내. 재활용 판정은 max(tau, tau_recycle) 이상일 때만 안내 (abstain_curve와 같은 규칙)."""
+    tau가 None이면 0으로 본다(모든 판정 안내). 재활용 판정은 max(tau, tau_recycle) 이상일 때만 안내하므로
+    tau=None, tau_recycle=0.8이면 재활용에만 0.8 기준이 걸린다 (abstain_curve와 같은 규칙)."""
     p17, pv = np.asarray(p17, float), np.asarray(pv, float)
     c2v = np.array([VERDICTS.index(_split(c)[0]) for c in classes])
     v = pv.argmax(1)
@@ -100,6 +102,7 @@ def guidance_metrics(p17, pv, y, classes: list[str], cfg: dict, tau: float | Non
     return {
         "guidance_version": cfg.get("version"), "tau": tau, "tau_recycle": tau_recycle,
         "n": int(len(y)), "n_general": int(gen.sum()), "n_recycle": int(rec.sum()),
+        "n_severe": int(severe.sum()), "n_state_gap": int(state.sum()), "n_said_recycle": int(said_rec.sum()),
         "severe_misguide": rate(severe, gen),
         "state_gap": rate(state, gen),
         "general_to_recycle_all": rate(gen & said_rec, gen),

@@ -123,10 +123,32 @@ class RecycleRuleTest(unittest.TestCase):
 
     def test_fixed_and_invalid(self):
         rn = self.rn
-        cal = rn.calibrate({"logits": self.logits, "y": self.y}, self.c2v, rn.Config(tau_recycle=0.8))
-        self.assertEqual((cal["decision_rule"], cal["tau_recycle"]), ("fixed_tau_recycle", 0.8))
+        cal = rn.calibrate({"logits": self.logits, "y": self.y}, self.c2v, rn.Config(tau_recycle=np.float32(0.8)))
+        self.assertEqual(cal["decision_rule"], "fixed_tau_recycle")
+        self.assertIs(type(cal["tau_recycle"]), float)
         with self.assertRaises(ValueError):
             rn.calibrate({"logits": self.logits, "y": self.y}, self.c2v, rn.Config(tau_recycle="0.8"))
+        with self.assertRaises(ValueError):   # 빈 후보
+            rn.choose_tau_recycle({"logits": self.logits, "y": self.y}, self.c2v, 1.0, 1.0, 0.05, ())
+        with self.assertRaises(ValueError):   # c2v 순서가 클래스 설정과 다름
+            rn.recycle_curve({"logits": self.logits, "y": self.y}, self.c2v[::-1].copy(), 1.0, 1.0, (0.5,))
+
+    def test_all_hold_model_is_not_met(self):
+        # 언제나 '재활용'으로 확신하는 기준선 같은 모델: 전부 보류해야만 오안내 0 → met_target=False
+        rn = self.rn
+        logits = np.zeros((300, 17)); logits[:, 0] = 5.0
+        y = np.array([CLASSES.index("일반쓰레기-종이")] * 150 + [0] * 150)
+        rec = rn.choose_tau_recycle({"logits": logits, "y": y}, self.c2v, 1.0, 1.0, 0.05, rn.Config().recycle_grid)
+        self.assertFalse(rec["met_target"])
+        self.assertIsInstance(rec["n_general"], int)
+        import json
+        json.dumps(rec, allow_nan=False)
+        cal = rn.calibrate({"logits": logits, "y": y}, self.c2v, rn.Config())
+        self.assertFalse(cal["tau"]["met_target"])
+        lines = []
+        rn.log_calibration("B", cal, lines.append)
+        self.assertEqual(len(lines), 2)
+        self.assertIn("재활용 기준 r", lines[0])
 
 
 if __name__ == "__main__":

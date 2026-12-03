@@ -720,15 +720,19 @@ def calibrate(pred: dict, c2v: np.ndarray, cfg: Config, T_class: float | None = 
         rec = choose_tau_recycle(pred, c2v, T, Tv, cfg.target_misguide, cfg.recycle_grid)
         r = rec["tau_recycle"]
         curve = abstain_curve(pred["logits"], pred["y"], c2v, T, cfg.tau_grid, T_verdict=Tv, tau_recycle=r)
-        at0 = abstain_curve(pred["logits"], pred["y"], c2v, T, [0.0], T_verdict=Tv, tau_recycle=r).to_dict("records")[0]
-        tau = {**{k: (None if isinstance(v, float) and not math.isfinite(v) else v) for k, v in at0.items()},
-               "tau": 0.0, "met_target": rec["met_target"], "rule": "guidance_v1: severe_misguide ≤ target, τ=0"}
+        if r is None:   # 실제 일반쓰레기가 없어 r을 정할 수 없음 → 전부 안내하지 않도록 τ도 비운다
+            tau = {"tau": None, "met_target": False, "reason": rec["reason"]}
+        else:
+            at0 = abstain_curve(pred["logits"], pred["y"], c2v, T, [0.0], T_verdict=Tv, tau_recycle=r).to_dict("records")[0]
+            tau = {**{k: (None if isinstance(v, float) and not math.isfinite(v) else v) for k, v in at0.items()},
+                   "tau": 0.0, "met_target": rec["met_target"], "rule": "guidance_v1: severe_misguide ≤ target, τ=0"}
         return {**base, "decision_rule": "guidance_v1", "tau_recycle": r, "recycle_choice": rec,
                 "curve": curve, "tau": tau}
     if isinstance(cfg.tau_recycle, str):
         raise ValueError(f"tau_recycle은 'auto', 숫자, None 중 하나여야 합니다: {cfg.tau_recycle!r}")
-    curve = abstain_curve(pred["logits"], pred["y"], c2v, T, cfg.tau_grid, T_verdict=Tv, tau_recycle=cfg.tau_recycle)
-    return {**base, "decision_rule": "fixed_tau_recycle", "tau_recycle": cfg.tau_recycle,
+    r = None if cfg.tau_recycle is None else float(cfg.tau_recycle)   # numpy 실수도 JSON에 쓸 수 있게
+    curve = abstain_curve(pred["logits"], pred["y"], c2v, T, cfg.tau_grid, T_verdict=Tv, tau_recycle=r)
+    return {**base, "decision_rule": "fixed_tau_recycle", "tau_recycle": r,
             "curve": curve, "tau": choose_tau(curve, cfg.target_misguide, cfg.min_gen_auto)}
 
 
@@ -738,27 +742,56 @@ CLASSES_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "labels_71385
 def recycle_curve(pred: dict, c2v: np.ndarray, T: float, T_verdict: float, grid, classes=None) -> pd.DataFrame:
     """재활용 기준 r마다 세 단계 안내 지표 (보류는 재활용 판정에만, τ=0). classes 기본값은 configs/labels_71385.json."""
     from src.common import guidance as gd
-    classes = classes or load_classes(CLASSES_CONFIG)
+    grid = sorted(float(r) for r in grid)
+    if not grid:
+        raise ValueError("재활용 기준 r 후보(recycle_grid)가 없습니다.")
+    classes = list(classes) if classes else load_classes(CLASSES_CONFIG)
     if len(classes) != pred["logits"].shape[1]:
         raise ValueError(f"클래스 수가 다릅니다: 설정 {len(classes)} / 로짓 {pred['logits'].shape[1]}")
+    if not np.array_equal(class_to_verdict(classes), np.asarray(c2v)):
+        raise ValueError("c2v가 클래스 설정(labels_71385.json)의 판정 순서와 다릅니다. classes를 함께 넘기세요.")
     cfg = gd.load_guidance(GUIDANCE_CONFIG)
     p17, pv = verdict_probs_calibrated(pred["logits"], c2v, T, T_verdict)
-    rows = [gd.guidance_metrics(p17, pv, pred["y"], classes, cfg, 0.0, float(r)) for r in sorted(grid)]
+    rows = [gd.guidance_metrics(p17, pv, pred["y"], classes, cfg, 0.0, r) for r in grid]
     return pd.DataFrame(rows)[["tau_recycle", "severe_misguide", "state_gap", "general_to_recycle_all",
-                               "recycle_coverage", "hold_rate", "tier_accuracy", "n_general"]]
+                               "recycle_coverage", "hold_rate", "tier_accuracy", "n_general", "n_severe", "n_said_recycle"]]
 
 
-def choose_tau_recycle(pred: dict, c2v: np.ndarray, T: float, T_verdict: float, target: float, grid) -> dict:
-    """severe_misguide ≤ target인 가장 작은 r (재활용 안내를 가장 덜 줄이는 값). 없으면 severe_misguide가 가장 낮은
-    r(동점이면 작은 r)을 고르고 met_target=False. 반환에 그 r에서의 지표를 함께 담는다."""
-    c = recycle_curve(pred, c2v, T, T_verdict, grid)
-    if c["severe_misguide"].isna().all():
-        return {"tau_recycle": None, "met_target": False, "reason": "실제 일반쓰레기가 없음"}
-    ok = c[c["severe_misguide"] <= target]
-    row, met = (ok.iloc[0], True) if not ok.empty else (c.sort_values(["severe_misguide", "tau_recycle"]).iloc[0], False)
+def choose_tau_recycle(pred: dict, c2v: np.ndarray, T: float, T_verdict: float, target: float, grid,
+                       classes=None) -> dict:
+    """심각 오안내 ≤ target이면서 '재활용' 안내가 한 건 이상인 r 중 가장 작은 값 (재활용 안내를 가장 덜 줄이는 값).
+    비교는 반올림 전 비율(n_severe / n_general)로 한다. 없으면 그 조건 없이 심각 오안내가 가장 낮은 r(동점이면 작은 r)을
+    고르고 met_target=False — 예: 기준선처럼 전부 보류해야 목표를 맞추는 모델. 반환에 그 r에서의 지표를 함께 담는다."""
+    c = recycle_curve(pred, c2v, T, T_verdict, grid, classes)
+    if (c["n_general"] == 0).all():
+        return {"tau_recycle": None, "met_target": False, "target": target, "reason": "실제 일반쓰레기가 없음"}
+    rate = c["n_severe"] / c["n_general"]
+    ok = c[(rate <= target) & (c["n_said_recycle"] > 0)]
+    if not ok.empty:
+        row, met, reason = ok.iloc[0], True, None
+    else:
+        row = c.assign(_rate=rate).sort_values(["_rate", "tau_recycle"]).iloc[0]
+        met, reason = False, "심각 오안내 ≤ 목표이면서 재활용을 안내하는 r 없음 (가장 낮은 r로 대체)"
     out = {k: (None if isinstance(v, float) and not math.isfinite(v) else (v.item() if hasattr(v, "item") else v))
-           for k, v in row.to_dict().items()}
-    return {**out, "tau_recycle": float(row["tau_recycle"]), "met_target": met, "target": target}
+           for k, v in row.to_dict().items() if not k.startswith("_")}
+    for k in ("n_general", "n_severe", "n_said_recycle"):
+        out[k] = int(row[k])
+    return {**out, "tau_recycle": float(row["tau_recycle"]), "met_target": met, "target": target, "reason": reason}
+
+
+def log_calibration(name: str, c: dict, log=print, note: str = "") -> None:
+    """calibrate 결과 한 줄 요약 + 목표 미달 경고 (모든 모델 모듈·노트북 공통)."""
+    head = f"[{name}] T = {c['T']:.3f}, 판정 온도 T_v = {c['T_verdict']:.3f}"
+    if c.get("decision_rule") == "guidance_v1":
+        rc = c.get("recycle_choice") or {}
+        log(f"{head}, 재활용 기준 r = {c.get('tau_recycle')} (심각 오안내 {rc.get('severe_misguide')}, "
+            f"재활용 안내 {rc.get('recycle_coverage')}, 보류 {rc.get('hold_rate')}), 다른 판정 τ = {c['tau'].get('tau')}")
+        if not c["tau"].get("met_target"):
+            log(f"  ⚠️ [{name}] {rc.get('reason') or '목표를 만족하는 재활용 기준이 없습니다.'}{note}")
+    else:
+        log(f"{head}, τ = {c['tau']}")
+        if not c["tau"].get("met_target"):
+            log(f"  ⚠️ [{name}] 목표 오안내율을 만족하는 τ가 없습니다{note}. 위 τ는 대안입니다.")
 
 
 def report(pred: dict, c2v: np.ndarray, classes: list[str], cal: dict) -> dict:
